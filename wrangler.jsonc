@@ -1,7 +1,20 @@
 {
-  "name": "galiart",
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "galiard",
+  "main": "src/index.js",
   "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "observability": { "enabled": true },
   "assets": {
-    "directory": "./public"
-  }
+    "directory": "./public",
+    "binding": "ASSETS",
+    "run_worker_first": ["/api", "/api/*", "/mcp", "/mcp/*", "/authorize", "/token", "/register", "/.well-known/*"]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "galiard-db",
+      "database_id": "b40f350b-15d4-427a-bcd9-63b014b5f2e5"
+    }
+  ]
 }

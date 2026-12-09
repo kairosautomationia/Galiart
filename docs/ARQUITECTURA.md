@@ -1,4 +1,4 @@
-# Arquitectura de Galiart
+# Arquitectura de Galiard
 
 Una sola página sin dependencias (`public/index.html`). Seis capas que se leen de abajo hacia arriba: cada una usa solo lo que produce la anterior.
 

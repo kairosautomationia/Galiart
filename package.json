@@ -1,10 +1,12 @@
 {
-  "name": "galiart",
-  "version": "0.1.0",
+  "name": "galiard",
+  "version": "1.0.0",
   "private": true,
-  "description": "Torre de control de despachos de importación para agencias de aduanas (demostración)",
+  "type": "module",
+  "description": "Galiard: despachos de importación con servidor MCP remoto y OAuth 2.1 en Cloudflare",
   "scripts": {
     "dev": "npx wrangler dev --port 8788",
-    "deploy": "npx wrangler deploy"
+    "deploy": "npx wrangler deploy",
+    "test": "node --no-warnings test/flujo.test.mjs"
   }
 }

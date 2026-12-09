@@ -1,0 +1,114 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { createHash, randomBytes } from "node:crypto";
+import { makeD1 } from "./d1.mjs";
+import worker from "../src/index.js";
+
+const KEY = "GLD-TEST-CLAVE-123";
+const DB = makeD1(readFileSync(new URL("../schema.sql", import.meta.url), "utf8"));
+await DB.prepare("INSERT INTO config VALUES ('access_key_sha256', ?), ('token_secret', ?)")
+  .bind(createHash("sha256").update(KEY).digest("hex"), randomBytes(32).toString("hex")).run();
+const env = { DB, ASSETS: { fetch: async () => new Response("<html>app</html>", { headers: { "Content-Type": "text/html" } }) } };
+const O = "https://galiard.ejemplo.workers.dev";
+const call = (path, init = {}) => worker.fetch(new Request(O + path, init), env);
+const b64u = (b) => Buffer.from(b).toString("base64url");
+let pass = 0; const ok = (m) => { pass++; console.log("  ✓", m); };
+
+// 1. Descubrimiento
+let r = await call("/.well-known/oauth-protected-resource");
+let j = await r.json(); assert.equal(j.resource, O + "/mcp"); assert.deepEqual(j.authorization_servers, [O]); ok("protected-resource");
+r = await call("/.well-known/oauth-protected-resource/mcp"); assert.equal(r.status, 200); ok("protected-resource/mcp");
+r = await call("/.well-known/oauth-authorization-server"); j = await r.json();
+assert.equal(j.issuer, O); assert.deepEqual(j.code_challenge_methods_supported, ["S256"]); assert.equal(j.registration_endpoint, O + "/register"); ok("authorization-server");
+
+// 2. /mcp sin token -> 401 + WWW-Authenticate con resource_metadata
+r = await call("/mcp", { method: "POST", headers: { "Content-Type": "application/json" }, body: '{"jsonrpc":"2.0","id":1,"method":"initialize"}' });
+assert.equal(r.status, 401); assert.match(r.headers.get("WWW-Authenticate"), /resource_metadata="https:\/\/galiard\.ejemplo\.workers\.dev\/\.well-known\/oauth-protected-resource"/); ok("401 con WWW-Authenticate");
+r = await call("/mcp", { method: "POST", headers: { Authorization: "Bearer gla_falso" }, body: "{}" }); assert.equal(r.status, 401); ok("token falso rechazado");
+
+// 3. Registro dinámico
+r = await call("/register", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ redirect_uris: ["http://evil.com/cb"] }) });
+assert.equal(r.status, 400); ok("redirect http externo rechazado");
+const RED = "https://claude.ai/api/mcp/auth_callback";
+r = await call("/register", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ client_name: "Claude", redirect_uris: [RED] }) });
+assert.equal(r.status, 201); const cli = await r.json(); assert.match(cli.client_id, /^glc_/); assert.equal(cli.token_endpoint_auth_method, "none"); ok("registro dinámico");
+
+// 4. /authorize
+const verifier = b64u(randomBytes(32)); const challenge = b64u(createHash("sha256").update(verifier).digest());
+const q = new URLSearchParams({ response_type: "code", client_id: cli.client_id, redirect_uri: RED, state: "xyz", code_challenge: challenge, code_challenge_method: "S256", scope: "galiard", resource: O + "/mcp" });
+r = await call("/authorize?" + q); let h = await r.text();
+assert.equal(r.status, 200); assert.match(h, /Galiard quiere acceder a Claude/); assert.doesNotMatch(h, /Galiart/); ok("pantalla de autorización");
+r = await call("/authorize?" + new URLSearchParams({ ...Object.fromEntries(q), redirect_uri: "https://otro.com/cb" })); assert.equal(r.status, 400); ok("redirect_uri distinto rechazado");
+r = await call("/authorize?" + new URLSearchParams({ ...Object.fromEntries(q), code_challenge_method: "plain" })); assert.equal(r.status, 302); assert.match(r.headers.get("Location"), /error=invalid_request/); ok("PKCE plain rechazado");
+const form = (extra) => { const f = new URLSearchParams({ ...Object.fromEntries(q), ...extra }); return { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: f }; };
+r = await call("/authorize", form({ clave: "mala", decision: "allow" })); assert.equal(r.status, 401); assert.match(await r.text(), /Clave incorrecta/); ok("clave incorrecta");
+r = await call("/authorize", form({ clave: KEY, decision: "deny" })); assert.match(r.headers.get("Location"), /error=access_denied&state=xyz/); ok("cancelar");
+r = await call("/authorize", form({ clave: KEY, decision: "allow" })); assert.equal(r.status, 302);
+let loc = new URL(r.headers.get("Location")); assert.equal(loc.origin + loc.pathname, RED); assert.equal(loc.searchParams.get("state"), "xyz");
+const code = loc.searchParams.get("code"); assert.match(code, /^glk_/); ok("código emitido");
+
+// 5. /token
+const tok = (p) => call("/token", { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: new URLSearchParams(p) });
+r = await tok({ grant_type: "authorization_code", code, redirect_uri: RED, client_id: cli.client_id, code_verifier: "malo" + verifier });
+assert.equal(r.status, 400); assert.equal((await r.json()).error, "invalid_grant"); ok("verificador PKCE incorrecto");
+// el código quedó usado: pedir otro
+r = await call("/authorize", form({ clave: KEY, decision: "allow" })); const code2 = new URL(r.headers.get("Location")).searchParams.get("code");
+r = await tok({ grant_type: "authorization_code", code: code2, redirect_uri: RED, client_id: cli.client_id, code_verifier: verifier });
+assert.equal(r.status, 200); let t = await r.json(); assert.match(t.access_token, /^gla_/); assert.match(t.refresh_token, /^glr_/); assert.equal(t.expires_in, 3600); ok("tokens con PKCE S256");
+r = await tok({ grant_type: "authorization_code", code: code2, redirect_uri: RED, client_id: cli.client_id, code_verifier: verifier });
+assert.equal(r.status, 400); ok("código reutilizado rechazado");
+r = await tok({ grant_type: "refresh_token", refresh_token: t.refresh_token, client_id: cli.client_id }); assert.equal(r.status, 400); ok("reutilizar un código revoca los refresh del cliente");
+r = await call("/authorize", form({ clave: KEY, decision: "allow" })); const code3 = new URL(r.headers.get("Location")).searchParams.get("code");
+t = await (await tok({ grant_type: "authorization_code", code: code3, redirect_uri: RED, client_id: cli.client_id, code_verifier: verifier })).json();
+const t2 = await (await tok({ grant_type: "refresh_token", refresh_token: t.refresh_token, client_id: cli.client_id })).json();
+assert.match(t2.access_token, /^gla_/); assert.notEqual(t2.refresh_token, t.refresh_token); ok("renovación");
+r = await tok({ grant_type: "refresh_token", refresh_token: t.refresh_token, client_id: cli.client_id }); assert.equal(r.status, 400); ok("refresh rotado no reutilizable");
+// token caducado
+const realNow = Date.now; Date.now = () => realNow() + 3700e3;
+r = await call("/mcp", { method: "POST", headers: { Authorization: "Bearer " + t2.access_token }, body: '{"jsonrpc":"2.0","id":1,"method":"ping"}' });
+assert.equal(r.status, 401); Date.now = realNow; ok("token de acceso caduca");
+// texto plano del token no revela datos
+assert.doesNotMatch(Buffer.from(t2.access_token.slice(4), "base64url").toString("latin1"), /glc_/); ok("token cifrado");
+
+// 6. MCP
+const AT = t2.access_token; let id = 0;
+const rpc = async (method, params) => { const res = await call("/mcp", { method: "POST", headers: { Authorization: "Bearer " + AT, "Content-Type": "application/json", Accept: "application/json, text/event-stream" }, body: JSON.stringify({ jsonrpc: "2.0", id: ++id, method, params }) }); assert.equal(res.status, 200); return res.json(); };
+const tool = async (name, args) => { const x = await rpc("tools/call", { name, arguments: args }); return x.result; };
+j = await rpc("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "test", version: "1" } });
+assert.deepEqual(j.result.serverInfo, { name: "galiard", title: "Galiard", version: "1.0.0" }); assert.equal(j.result.protocolVersion, "2025-06-18");
+assert.doesNotMatch(j.result.instructions, /Galiart/); ok("initialize");
+r = await call("/mcp", { method: "POST", headers: { Authorization: "Bearer " + AT }, body: '{"jsonrpc":"2.0","method":"notifications/initialized"}' }); assert.equal(r.status, 202); ok("notificación 202");
+j = await rpc("tools/list"); const names = j.result.tools.map((x) => x.name);
+assert.deepEqual(names, ["guardar_despacho", "registrar_evento", "listar_despachos", "buscar_despachos", "leer_despacho", "resumen_hoy"]); ok("tools/list");
+
+const d = (n) => new Date(realNow() - n * 86400e3).toISOString().slice(0, 10);
+let x = await tool("guardar_despacho", { id: "D-001", importador: "Importadora Andina", mercancia: "Repuestos", naviera: "Naviera A", contenedores: 2, fecha_arribo: d(9), dias_libres: 7, tarifa_demoraje: 120, responsable: "Ana" });
+assert.equal(x.isError, false); assert.equal(x.structuredContent.accion, "creado"); assert.equal(x.structuredContent.despacho.dias_excedidos, 2); assert.equal(x.structuredContent.despacho.costo_extra, 480); ok("guardar (crear) y costo");
+x = await tool("guardar_despacho", { id: "D-002", importador: "Textiles del Sur", naviera: "Naviera B", fecha_arribo: d(8), dias_libres: 10, tarifa_demoraje: 95, notas: "Falta certificado de origen" }); ok("guardar segundo");
+x = await tool("guardar_despacho", { id: "D-003", importador: "Farma Ec", fecha_arribo: d(1), dias_libres: 10, tarifa_demoraje: 100 }); ok("guardar tercero");
+x = await tool("guardar_despacho", { id: "D-001", canal: "fisico" }); assert.equal(x.structuredContent.accion, "actualizado"); assert.equal(x.structuredContent.despacho.mercancia, "Repuestos"); ok("guardar (actualizar parcial)");
+x = await tool("guardar_despacho", { id: "D-009" }); assert.equal(x.isError, true); assert.match(x.content[0].text, /importador/); ok("error de validación");
+x = await tool("guardar_despacho", { id: "D-009", importador: "X", fecha_arribo: "09/12/2026" }); assert.equal(x.isError, true); ok("fecha inválida");
+x = await tool("registrar_evento", { despacho_id: "D-002", paso: "aforo", nota: "Aforo físico programado" }); assert.equal(x.structuredContent.despacho.paso_actual, "aforo"); ok("registrar_evento");
+x = await tool("listar_despachos", {}); assert.equal(x.structuredContent.total, 3); ok("listar");
+x = await tool("buscar_despachos", { texto: "certificado" }); assert.deepEqual(x.structuredContent.despachos.map((v) => v.id), ["D-002"]); ok("buscar en notas");
+x = await tool("buscar_despachos", { texto: "programado" }); assert.deepEqual(x.structuredContent.despachos.map((v) => v.id), ["D-002"]); ok("buscar en eventos");
+x = await tool("leer_despacho", { id: "D-002" }); assert.equal(x.structuredContent.eventos.length, 1); assert.equal(x.structuredContent.dias_libres_restantes, 2); ok("leer");
+x = await tool("leer_despacho", { id: "NO" }); assert.equal(x.isError, true); ok("leer inexistente");
+x = await tool("resumen_hoy", {}); assert.deepEqual(x.structuredContent.despachos.map((v) => v.id), ["D-001", "D-002"]); assert.equal(x.structuredContent.costo_extra_total, 480); ok("resumen_hoy");
+x = await tool("registrar_evento", { despacho_id: "D-001", paso: "devolucion_vacio" }); assert.equal(x.structuredContent.despacho.estado, "cerrado"); ok("devolución cierra el despacho");
+x = await tool("listar_despachos", { estado: "cerrado" }); assert.equal(x.structuredContent.total, 1); ok("listar cerrados");
+j = await rpc("metodo/raro"); assert.equal(j.error.code, -32601); ok("método desconocido");
+r = await call("/mcp", { method: "POST", headers: { Authorization: "Bearer " + AT }, body: "{mal" }); assert.equal(r.status, 400); ok("JSON inválido");
+r = await call("/mcp", { method: "POST", headers: { Authorization: "Bearer " + AT }, body: JSON.stringify([{ jsonrpc: "2.0", id: 1, method: "ping" }, { jsonrpc: "2.0", method: "notifications/initialized" }]) });
+assert.equal((await r.json()).length, 1); ok("lote JSON-RPC");
+
+// 7. API
+r = await call("/api/salud"); assert.equal(r.status, 200); ok("api salud");
+r = await call("/api/despachos"); assert.equal(r.status, 401); ok("api sin clave");
+r = await call("/api/despachos?estado=todos", { headers: { Authorization: "Bearer " + KEY } }); assert.equal((await r.json()).total, 3); ok("api con clave");
+r = await call("/api/despachos/D-003/eventos", { method: "POST", headers: { Authorization: "Bearer " + AT, "Content-Type": "application/json" }, body: JSON.stringify({ paso: "tributos_pagados" }) }); assert.equal(r.status, 200); ok("api con token OAuth");
+r = await call("/api/hoy", { headers: { Authorization: "Bearer " + KEY } }); assert.equal(r.status, 200); ok("api hoy");
+r = await call("/"); assert.equal(await r.text(), "<html>app</html>"); ok("app estática");
+
+console.log(`\n${pass} pruebas superadas`);

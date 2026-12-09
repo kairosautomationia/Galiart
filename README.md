@@ -1,76 +1,74 @@
-# Galiart
+# Galiard
 
-Torre de control de **despachos de importación** para una agencia de aduanas de Ecuador. Muestra cada despacho como un gemelo digital: dónde está, cuánto va a costar si se atrasa y qué hay que resolver hoy.
+Despachos de importación para una agencia de aduanas en Ecuador, con **servidor MCP remoto** para usarlo desde Claude como conector personalizado. Corre en Cloudflare Workers con base D1 y OAuth 2.1.
 
-> **Estado: demostración (prueba de concepto).** Los 18 despachos, las tarifas de navieras y los dólares son **simulados**. Nada está validado con datos reales de una agencia. Ver `docs/VALIDACION.md`.
+## Qué incluye
 
-## Qué hace
+| Parte | Dirección | Para qué |
+|---|---|---|
+| Aplicación | `/` | Torre de control con tablero, mapa 3D y flujo (datos de demostración) |
+| Servidor MCP | `/mcp` | Streamable HTTP, JSON-RPC 2.0, protegido con OAuth 2.1 |
+| API REST | `/api/*` | Mismas operaciones que el MCP, con la clave de acceso o un token OAuth |
+| OAuth 2.1 | `/.well-known/*`, `/register`, `/authorize`, `/token` | Descubrimiento, registro dinámico, clave de acceso y PKCE S256 |
 
-| Módulo | Para qué sirve |
+## Herramientas MCP
+
+| Herramienta | Qué hace |
 |---|---|
-| Hoy | Lista de tareas del día, ordenada por dinero evitable, con responsable y mensaje listo para el importador |
-| Panel | Métricas: despachos activos, riesgo de pasarse de días libres, cumplimiento, ciclo, costo extra |
-| Despachos | Tabla de los 18 despachos con estado, reloj y costo |
-| Seguimiento 3D | Mapa 3D del despacho elegido (barco, puerto, patio, camión) |
-| Flujo de trabajo | Los 20 pasos del despacho por carriles, con avance animado |
-| Llegadas | Línea de tiempo de arribos y relojes por despacho |
-| Reportes | Costo extra, causas de atraso y cuellos de botella |
-| Referencia | Quién interactúa, reglas y fuentes (SENAE, Maersk) |
+| `guardar_despacho` | Crea o actualiza un despacho (solo cambia los campos enviados) |
+| `registrar_evento` | Anota un paso con su fecha; `devolucion_vacio` cierra el despacho |
+| `listar_despachos` | Lista por estado, naviera o responsable, con costo y días libres restantes |
+| `buscar_despachos` | Busca texto en despachos y en notas de eventos |
+| `leer_despacho` | Detalle con eventos y cálculo de costo |
+| `resumen_hoy` | Despachos que ya se pasaron o están por pasarse de los días libres, ordenados por dinero |
 
-## Estructura del repositorio
+Costo extra = días excedidos × tarifa de demoraje × contenedores. Días excedidos = días desde el arribo (o hasta la devolución del vacío) menos los días libres.
+
+## Seguridad
+
+- La **clave de acceso** se guarda solo como hash SHA-256 en la tabla `config` de D1. No está en el repositorio.
+- Los **tokens de acceso** van cifrados con AES-GCM (clave derivada con HKDF de un secreto guardado en D1) y caducan en 1 hora.
+- Los **tokens de renovación** duran 30 días, se guardan como hash y rotan en cada uso. Reutilizar un código de autorización revoca los tokens del cliente.
+- Los códigos de autorización duran 10 minutos y son de un solo uso.
+- `/mcp` sin token responde `401` con `WWW-Authenticate: Bearer resource_metadata="…/.well-known/oauth-protected-resource"`.
+
+## Estructura
 
 ```
-Galiart/
-├─ public/
-│  ├─ index.html     ← toda la aplicación (HTML + CSS + JS en un solo archivo)
-│  └─ _headers       ← encabezados de seguridad y caché (Cloudflare)
-├─ docs/
-│  ├─ ARQUITECTURA.md       ← capas, modelo de datos y fórmulas
-│  ├─ VALIDACION.md         ← hipótesis, plan con agencias y criterios de decisión
-│  ├─ DESPLIEGUE.md         ← GitHub y Cloudflare, paso a paso
-│  └─ plantilla-despachos.csv ← plantilla para pedir despachos cerrados a una agencia
-├─ wrangler.jsonc    ← configuración de Cloudflare
-├─ package.json      ← comandos de vista previa y despliegue
-└─ .gitignore
+src/index.js      Worker: app, API y servidor MCP
+src/oauth.js      OAuth 2.1
+schema.sql        Tablas de D1
+test/             Prueba completa con D1 simulado (node:sqlite)
+public/           Aplicación estática
+wrangler.jsonc    Worker "galiard", base D1 "galiard-db"
+docs/             Arquitectura, validación y despliegue
 ```
 
-## Ejecutar en local
-
-No hay dependencias ni paso de compilación. Opciones:
+## Pruebas
 
 ```bash
-# Opción 1: abrir public/index.html en el navegador (doble clic)
-
-# Opción 2: servidor local
-npm run dev
-# abre http://localhost:8788
+npm test     # requiere Node 22 o superior
 ```
 
-Requisito: Node 18 o superior solo para la opción 2.
-
-## Cómo se edita
-
-La aplicación es **un solo archivo**: `public/index.html`. Está dividido por bloques con comentarios:
-
-- `<style>`: estilos y paleta (variables CSS, modo claro y oscuro automático).
-- Datos del proceso: la tabla `K` (los 20 pasos), `PH` (fases), `NAV` y `DEP` (navieras y depósito).
-- Simulación: `sched`, `cast`, `stat`.
-- Interfaz: tablero, flujo, mapa 3D (canvas 2D con proyección en perspectiva), módulos y `cfg`.
-
-Detalle en `docs/ARQUITECTURA.md`.
+Cubre descubrimiento, registro, autorización con clave, PKCE, caducidad, renovación con rotación, las seis herramientas y la API.
 
 ## Despliegue
 
-GitHub y luego Cloudflare. Guía completa en `docs/DESPLIEGUE.md`.
+Cloudflare publica el Worker desde este repositorio en cada `push` a `main`. Detalles en `docs/DESPLIEGUE.md`.
 
-## Limitaciones conocidas
+## Conectar con Claude
 
-- Datos simulados; no se conecta a ECUAPASS, navieras ni depósitos.
-- El mapa es esquemático: distancias y ubicaciones no son reales.
-- Las tarifas y días libres de ejemplo hay que reemplazarlas en "Supuestos" antes de cualquier demostración.
-- Usa la fuente Overpass desde Google Fonts; sin internet cae a la fuente del sistema.
-- Las afirmaciones sobre competidores son de una lista propia sin verificar.
+1. Configuración → Conectores → Agregar conector personalizado.
+2. Nombre: **Galiard**.
+3. URL: `https://galiard.<tu-subdominio>.workers.dev/mcp`
+4. Conectar → en la pantalla "Galiard quiere acceder a Claude" escribe la clave de acceso → Autorizar.
 
-## Estado del proyecto
+## Cambiar la clave de acceso
 
-Proyecto independiente, no es un módulo de KAMIRA hasta evaluarlo con el equipo.
+Calcula el SHA-256 de la nueva clave y actualiza D1:
+
+```sql
+UPDATE config SET valor = '<sha256 de la nueva clave>' WHERE clave = 'access_key_sha256';
+```
+
+Para cerrar todas las sesiones, cambia también `token_secret` por un valor aleatorio nuevo y ejecuta `UPDATE oauth_tokens SET revocado = 1;`.
