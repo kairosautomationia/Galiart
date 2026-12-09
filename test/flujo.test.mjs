@@ -83,16 +83,16 @@ r = await call("/mcp", { method: "POST", headers: { Authorization: "Bearer " + A
 j = await rpc("tools/list"); const names = j.result.tools.map((x) => x.name);
 assert.deepEqual(names, ["guardar_despacho", "registrar_evento", "listar_despachos", "buscar_despachos", "leer_despacho", "resumen_general", "resumen_hoy", "abrir_galiart", "ver_seguimiento_3d"]); ok("tools/list");
 const tAbrir = j.result.tools.find((x) => x.name === "abrir_galiart");
-assert.equal(tAbrir._meta.ui.resourceUri, "ui://galiart/sistema-v3"); assert.equal(tAbrir._meta["ui/resourceUri"], "ui://galiart/sistema-v3"); ok("herramienta enlazada a la interfaz");
-for (const n of ["guardar_despacho", "registrar_evento", "listar_despachos", "buscar_despachos", "leer_despacho", "resumen_general", "resumen_hoy"]) assert.equal(j.result.tools.find((x) => x.name === n)._meta.ui.resourceUri, "ui://galiart/reporte-v3");
+assert.equal(tAbrir._meta.ui.resourceUri, "ui://galiart/sistema-v4"); assert.equal(tAbrir._meta["ui/resourceUri"], "ui://galiart/sistema-v4"); ok("herramienta enlazada a la interfaz");
+for (const n of ["guardar_despacho", "registrar_evento", "listar_despachos", "buscar_despachos", "leer_despacho", "resumen_general", "resumen_hoy"]) assert.equal(j.result.tools.find((x) => x.name === n)._meta.ui.resourceUri, "ui://galiart/reporte-v4");
 ok("herramientas de texto enlazadas a la tarjeta");
 assert.ok(ini_caps.resources); ok("capacidad resources");
-j = await rpc("resources/list"); assert.equal(j.result.resources[0].uri, "ui://galiart/sistema-v3"); assert.equal(j.result.resources[0].mimeType, "text/html;profile=mcp-app"); ok("resources/list");
-j = await rpc("resources/read", { uri: "ui://galiart/sistema-v3" }); const rc = j.result.contents[0];
+j = await rpc("resources/list"); assert.equal(j.result.resources[0].uri, "ui://galiart/sistema-v4"); assert.equal(j.result.resources[0].mimeType, "text/html;profile=mcp-app"); ok("resources/list");
+j = await rpc("resources/read", { uri: "ui://galiart/sistema-v4" }); const rc = j.result.contents[0];
 assert.equal(rc.mimeType, "text/html;profile=mcp-app"); assert.match(rc.text, /window\.__galiart=/); assert.match(rc.text, /id="mcp-ui"/); assert.match(rc.text, /app\.connect\(\)/);
 assert.ok(rc._meta.ui.csp.resourceDomains.includes("https://unpkg.com")); assert.ok(rc.text.length < 150000); ok("resources/read devuelve la app con el puente");
 require_html = rc.text;
-j = await rpc("resources/read", { uri: "ui://galiart/reporte-v3" }); assert.equal(j.result.contents[0].mimeType, "text/html;profile=mcp-app"); assert.match(j.result.contents[0].text, /app\.connect\(\)/); writeFileSync(new URL("./reporte.html", import.meta.url), j.result.contents[0].text); ok("recurso de la tarjeta");
+j = await rpc("resources/read", { uri: "ui://galiart/reporte-v4" }); assert.equal(j.result.contents[0].mimeType, "text/html;profile=mcp-app"); assert.match(j.result.contents[0].text, /app\.connect\(\)/); writeFileSync(new URL("./reporte.html", import.meta.url), j.result.contents[0].text); ok("recurso de la tarjeta");
 j = await rpc("resources/read", { uri: "ui://otro" }); assert.ok(j.error); ok("recurso inexistente");
 
 const d = (n) => new Date(realNow() - 5 * 3600e3 - n * 86400e3).toISOString().slice(0, 10);
@@ -118,8 +118,8 @@ x = await tool("abrir_galiart", { modulo: "reportes" }); assert.equal(x.structur
 x = await tool("abrir_galiart", {}); assert.equal(x.structuredContent.modulo, "hoy"); assert.equal(x.structuredContent.destino, "chat"); ok("abrir_galiart por defecto");
 x = await tool("abrir_galiart", { abrir_en: "panel_claude", modulo: "panel" }); assert.equal(x.structuredContent.destino, "panel_claude"); assert.match(x.content[0].text, /navegador integrado/); assert.match(x.content[0].text, /#panel/); ok("abrir_galiart en el panel de Claude");
 x = await tool("abrir_galiart", { abrir_en: "navegador" }); assert.equal(x.structuredContent.destino, "navegador"); ok("abrir_galiart en el navegador");
-{ const lt = (await rpc("tools/list")).result.tools; assert.equal(lt.find((t) => t.name === "ver_seguimiento_3d")._meta.ui.resourceUri, "ui://galiart/mapa3d-v3"); }
-{ const mr = (await rpc("resources/read", { uri: "ui://galiart/mapa3d-v3" })).result.contents[0]; assert.match(mr.text, /const VISTA="mapa"/); writeFileSync(new URL("./mapa.html", import.meta.url), mr.text); }
+{ const lt = (await rpc("tools/list")).result.tools; assert.equal(lt.find((t) => t.name === "ver_seguimiento_3d")._meta.ui.resourceUri, "ui://galiart/mapa3d-v4"); }
+{ const mr = (await rpc("resources/read", { uri: "ui://galiart/mapa3d-v4" })).result.contents[0]; assert.match(mr.text, /const VISTA="mapa"/); writeFileSync(new URL("./mapa.html", import.meta.url), mr.text); }
 ok("ver_seguimiento_3d usa el recurso de solo mapa");
 x = await tool("ver_seguimiento_3d", {}); assert.equal(x.structuredContent.demo, "D-01"); ok("seguimiento 3D por defecto");
 x = await tool("ver_seguimiento_3d", { despacho: "d-7" }); assert.equal(x.structuredContent.demo, "D-07"); ok("seguimiento 3D demo");

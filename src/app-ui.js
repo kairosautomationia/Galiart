@@ -2,7 +2,7 @@
 // Dos vistas: "sistema" (la app completa) y "mapa" (solo el mapa 3D de seguimiento).
 
 // La versión va en la dirección: al cambiarla, Claude carga la vista nueva en vez de una copia guardada.
-export const UI_VERSION = "v3";
+export const UI_VERSION = "v4";
 export const UI_URI = `ui://galiart/sistema-${UI_VERSION}`;
 export const MAPA_URI = `ui://galiart/mapa3d-${UI_VERSION}`;
 export const UI_MIME = "text/html;profile=mcp-app";
@@ -38,6 +38,10 @@ html.mapa #tr>:not(#st){display:none!important}
 html.mapa #st{display:block;margin:0}
 html.mapa #st>:not(:first-child),html.mapa #st>div>.row{display:none!important}
 html.mapa #ask .row{display:flex!important}
+html.mapa{--mh:440px}
+html.mapa.full{--mh:calc(100vh - 56px)}
+html.mapa #ask{position:absolute;top:12px;left:12px;right:84px;width:auto;max-width:470px;z-index:20}
+#mcpplay{min-width:118px}
 #mcppend{background:var(--hot);color:#fff;border-radius:999px;padding:2px 10px;font-size:13px;font-weight:700;margin-left:8px}
 #mcppend[hidden]{display:none}
 html.mapa #mp{height:var(--mh);border-radius:0;margin:0}
@@ -62,7 +66,7 @@ const VISTA=${JSON.stringify(vista)},ORIGIN=${JSON.stringify(origin)};
 const root=document.documentElement;root.classList.add("mcp");if(VISTA==="mapa")root.classList.add("mapa");
 const main=$("main");
 const bar=document.createElement("div");bar.id="mcpbar";
-bar.innerHTML='<span><span id="mcpmsg">'+(VISTA==="mapa"?"Seguimiento 3D":"Galiart")+'</span><span id="mcppend" hidden></span></span><div class="b"><button id="mcpfull" type="button">Pantalla completa</button><button id="mcpweb" type="button">Abrir en el navegador</button></div>';
+bar.innerHTML='<span><span id="mcpmsg">'+(VISTA==="mapa"?"Seguimiento 3D":"Galiart")+'</span><span id="mcppend" hidden></span></span><div class="b">'+(VISTA==="mapa"?'<button id="mcpplay" class="go" type="button">Pausar</button>':'')+'<button id="mcpfull" type="button">Pantalla completa</button><button id="mcpweb" type="button">Abrir en el navegador</button></div>';
 const real=document.createElement("p");real.id="mcpreal";real.hidden=true;real.setAttribute("role","status");
 const card=document.createElement("div");card.id="mcpcard";card.hidden=true;
 card.innerHTML=${JSON.stringify(LOGO)}+'<div class="t"><b id="mcpct">Abrir Galiart</b><small id="mcpcu"></small></div><div class="b"><button id="mcpgo" class="go" type="button">Abrir en el navegador</button><button id="mcphere" type="button">Ver aquí en el chat</button></div>';
@@ -97,7 +101,14 @@ async function apply(sc){
 $("mcpweb").onclick=abrirWeb;$("mcpgo").onclick=abrirWeb;
 $("mcphere").onclick=()=>compacto(false);
 $("mcpfull").onclick=()=>pedirModo(full?"inline":"fullscreen");
-if(VISTA==="mapa")ready().then(g=>{g.nav("seguimiento");relayout()});
+if(VISTA==="mapa"){
+  ready().then(g=>{g.nav("seguimiento");relayout()});
+  const ask=$("ask"),mp=$("mp"),play=$("play"),bp=$("mcpplay");
+  if(ask&&mp)mp.appendChild(ask);
+  const sync=()=>{const esperando=ask&&!ask.hidden&&document.getElementById("no");bp.textContent=esperando?"Continuar":(play?play.textContent:"Pausar")};
+  bp.onclick=()=>{const no=document.getElementById("no");if(ask&&!ask.hidden&&no)no.click();else if(play)play.click();setTimeout(sync,50)};
+  const mo=new MutationObserver(sync);if(play)mo.observe(play,{childList:true,characterData:true,subtree:true});if(ask)mo.observe(ask,{attributes:true,childList:true});sync();
+}
 const pend=[];addEventListener("galiart:revisar",ev=>{pend.push(ev.detail);const n=$("mcppend");n.hidden=false;n.textContent=pend.length===1?"1 alerta para revisar en Hoy":pend.length+" alertas para revisar en Hoy";n.title=pend.map(p=>p.code+": "+p.txt).join(" · ");url=ORIGIN+"/#hoy"});
 window.__galiartApply=apply;
 try{
