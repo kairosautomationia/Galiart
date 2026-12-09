@@ -378,6 +378,18 @@ const HANDLERS = {
     if (!activos.length) {
       return { ...out, modo: "demo", demo: "D-01", titulo: "Seguimiento 3D · D-01 (demostración)", mensaje: "No hay despachos activos registrados, así que se muestra el despacho de demostración D-01 con datos simulados." };
     }
+    // Historial de pasos (últimos 10 por despacho) para animar el recorrido real en el mapa
+    const ids = activos.map((d) => d.id);
+    const rutas = {};
+    if (ids.length) {
+      const ev = await env.DB.prepare(
+        `SELECT despacho_id, paso, fecha FROM eventos
+         WHERE despacho_id IN (SELECT id FROM despachos WHERE estado = 'activo' ORDER BY actualizado DESC LIMIT 200) OR despacho_id = ?
+         ORDER BY despacho_id, fecha, id`
+      ).bind(code || "").all();
+      for (const e of ev.results || []) (rutas[e.despacho_id] = rutas[e.despacho_id] || []).push({ paso: e.paso, fecha: e.fecha });
+      for (const k of Object.keys(rutas)) rutas[k] = rutas[k].slice(-10);
+    }
     const despachos = activos.map((d) => {
       const inc = [];
       if (d.dias_libres_restantes != null && d.dias_libres_restantes < 0) inc.push(`Excedido ${-d.dias_libres_restantes} día(s) de los días libres: ${usd(d.costo_extra)}`);
@@ -389,7 +401,7 @@ const HANDLERS = {
         id: d.id, importador: d.importador, naviera: d.naviera, responsable: d.responsable, estado: d.estado,
         paso_actual: d.paso_actual, paso_nombre: PASO_NOMBRE[d.paso_actual] || null,
         dias_libres_restantes: d.dias_libres_restantes, costo_extra: d.costo_extra,
-        ultima_nota: d.ultima_nota, ultima_fecha: d.ultima_fecha, incidencias: inc,
+        ultima_nota: d.ultima_nota, ultima_fecha: d.ultima_fecha, incidencias: inc, ruta: rutas[d.id] || [],
       };
     });
     const conInc = despachos.filter((d) => d.incidencias.length);
