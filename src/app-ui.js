@@ -2,7 +2,7 @@
 // Dos vistas: "sistema" (la app completa) y "mapa" (solo el mapa 3D de seguimiento).
 
 // La versión va en la dirección: al cambiarla, Claude carga la vista nueva en vez de una copia guardada.
-export const UI_VERSION = "v4";
+export const UI_VERSION = "v5";
 export const UI_URI = `ui://galiart/sistema-${UI_VERSION}`;
 export const MAPA_URI = `ui://galiart/mapa3d-${UI_VERSION}`;
 export const UI_MIME = "text/html;profile=mcp-app";
@@ -42,6 +42,16 @@ html.mapa{--mh:440px}
 html.mapa.full{--mh:calc(100vh - 56px)}
 html.mapa #ask{position:absolute;top:12px;left:12px;right:84px;width:auto;max-width:470px;z-index:20}
 #mcpplay{min-width:118px}
+html.real #ov,html.real #fol,html.real #mcpplay,html.real #ask{display:none!important}
+#mcpdet{position:absolute;top:12px;left:12px;width:min(340px,calc(100% - 96px));background:var(--pan);border:1px solid var(--line);border-radius:12px;box-shadow:0 2px 12px rgba(0,0,0,.2);padding:12px 14px;font-size:14px;z-index:21}
+#mcpdet[hidden]{display:none}
+#mcpdet b{font-weight:800}#mcpdet>b{font-size:17px}
+#mcpdet .s{color:var(--soft);font-size:13px;margin-top:2px}
+#mcpdet .r{display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:8px;align-items:center}
+#mcpdet ul{margin:8px 0 0;padding-left:18px}
+#mcpdx{position:absolute;top:6px;right:6px;min-height:32px;width:32px;padding:0;border:0;background:none;font-size:20px}
+.chipr{border-radius:999px;padding:1px 9px;font-weight:700;font-size:13px;color:#fff}
+.chipr.ok{background:#1e8e3e}.chipr.wa{background:#e37400}.chipr.da{background:#d93025}.chipr.mu{background:#80868b}
 #mcppend{background:var(--hot);color:#fff;border-radius:999px;padding:2px 10px;font-size:13px;font-weight:700;margin-left:8px}
 #mcppend[hidden]{display:none}
 html.mapa #mp{height:var(--mh);border-radius:0;margin:0}
@@ -82,6 +92,12 @@ async function pedirModo(m){try{const r=app&&await app.requestDisplayMode({mode:
 function compacto(on,titulo){root.classList.toggle("compacto",on);card.hidden=!on;if(titulo)$("mcpct").textContent=titulo;$("mcpcu").textContent=url;if(!on)relayout()}
 async function apply(sc){
   if(!sc)return;const g=await ready();
+  if(sc.modo==="real"){
+    window.__RM=true;root.classList.add("real");REAL=sc.despachos||[];selR=sc.foco?REAL.find(d=>d.id===sc.foco)||null:null;
+    g.nav("seguimiento");g.map.center(640,380,1.45);
+    $("mcpmsg").textContent=resumenReal(REAL);real.hidden=true;detalle(selR);g.map.redraw();relayout();return;
+  }
+  window.__RM=false;root.classList.remove("real");
   if(sc.modulo&&VISTA!=="mapa")mod=sc.modulo;
   if(sc.url)url=sc.url;
   if(sc.demo&&g.pick(sc.demo)&&VISTA!=="mapa")mod="seguimiento";
@@ -105,11 +121,47 @@ if(VISTA==="mapa"){
   ready().then(g=>{g.nav("seguimiento");relayout()});
   const ask=$("ask"),mp=$("mp"),play=$("play"),bp=$("mcpplay");
   if(ask&&mp)mp.appendChild(ask);
+  const det=document.createElement("div");det.id="mcpdet";det.hidden=true;det.setAttribute("role","dialog");if(mp)mp.appendChild(det);
+  const cvs=$("cv");if(cvs)cvs.addEventListener("click",ev=>{if(!window.__RM)return;const rc=cvs.getBoundingClientRect(),x=ev.clientX-rc.left,y=ev.clientY-rc.top;let best=null,bd=1e9;for(const h of hits){const dd=Math.hypot(h.x-x,h.y-y);if(dd<h.r&&dd<bd){bd=dd;best=h}}if(best){selR=best.d;detalle(best.d);window.__galiart.map.redraw()}});
   const sync=()=>{const esperando=ask&&!ask.hidden&&document.getElementById("no");bp.textContent=esperando?"Continuar":(play?play.textContent:"Pausar")};
   bp.onclick=()=>{const no=document.getElementById("no");if(ask&&!ask.hidden&&no)no.click();else if(play)play.click();setTimeout(sync,50)};
   const mo=new MutationObserver(sync);if(play)mo.observe(play,{childList:true,characterData:true,subtree:true});if(ask)mo.observe(ask,{attributes:true,childList:true});sync();
 }
 const pend=[];addEventListener("galiart:revisar",ev=>{pend.push(ev.detail);const n=$("mcppend");n.hidden=false;n.textContent=pend.length===1?"1 alerta para revisar en Hoy":pend.length+" alertas para revisar en Hoy";n.title=pend.map(p=>p.code+": "+p.txt).join(" · ");url=ORIGIN+"/#hoy"});
+const LUGAR={documentos:"A",clasificacion:"A",control_previo:"E",manifiesto:"N",dai_transmitida:"S",liquidacion:"S",tributos_pagados:"I",canal_asignado:"S",arribo:"Q",ingreso_deposito:"D",carta_salida:"N",posicionamiento:"F",aforo:"F",observacion:"S",salida_autorizada:"S",turno_retiro:"D",retiro:"T",transporte:"T",entrega:"B",devolucion_vacio:"V"};
+const COLR={ok:"#1e8e3e",wa:"#e37400",da:"#d93025",mu:"#80868b"};
+let REAL=[],hits=[],selR=null;
+const estadoR=d=>{const r=d.dias_libres_restantes;if(r==null)return["mu","Sin fecha de arribo"];if(r<0)return["da","Excedido "+(-r)+" d"];if(r===0)return["wa","Último día libre"];if(r<=2)return["wa","Quedan "+r+" d"];return["ok","Quedan "+r+" d"]};
+const esc=s=>String(s==null?"":s).replace(/[&<>"]/g,ch=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"})[ch]);
+window.__galiartOverlay=({g,P,PN,c,pill})=>{
+  if(!window.__RM)return;hits=[];const grupos={};
+  for(const d of REAL){const k=LUGAR[d.paso_actual]||"A";(grupos[k]=grupos[k]||[]).push(d)}
+  const items=[];
+  for(const k of Object.keys(grupos)){const ds=grupos[k],base=k==="Q"?[300,400]:PN[k];if(!base)continue;const n=ds.length,rad=n>1?24+Math.min(n,10)*3:0;
+    ds.forEach((d,i)=>{const a=i/n*Math.PI*2-Math.PI/2;items.push({d,x:base[0]+Math.cos(a)*rad,y:base[1]+Math.sin(a)*rad})})}
+  items.forEach(it=>{it.g0=P(it.x,it.y,0);it.p=P(it.x,it.y,48)});items.sort((a,b)=>a.p[1]-b.p[1]);
+  for(const it of items){const d=it.d,e=estadoR(d)[0],col=COLR[e],sel=selR&&selR.id===d.id,r=sel?15:12;
+    g.lineWidth=2;g.strokeStyle=col;g.beginPath();g.moveTo(it.g0[0],it.g0[1]);g.lineTo(it.p[0],it.p[1]);g.stroke();
+    g.beginPath();g.ellipse(it.g0[0],it.g0[1],7,3.5,0,0,7);g.fillStyle=col;g.globalAlpha=.35;g.fill();g.globalAlpha=1;
+    if(e==="da"){g.beginPath();g.arc(it.p[0],it.p[1],r+7,0,7);g.strokeStyle=col;g.globalAlpha=.35;g.lineWidth=4;g.stroke();g.globalAlpha=1}
+    g.beginPath();g.arc(it.p[0],it.p[1],r,0,7);g.fillStyle=col;g.fill();g.lineWidth=3;g.strokeStyle="#fff";g.stroke();
+    g.fillStyle="#fff";g.font="800 14px Overpass,sans-serif";g.textAlign="center";g.textBaseline="middle";g.fillText((d.incidencias&&d.incidencias.length)?"!":"",it.p[0],it.p[1]+1);
+    hits.push({x:it.p[0],y:it.p[1],r:r+6,d})}
+  const pri=it=>(selR&&selR.id===it.d.id?0:{da:1,wa:2,mu:3,ok:4}[estadoR(it.d)[0]]),used=[];
+  g.font="700 13px Overpass,sans-serif";
+  for(const it of items.slice().sort((a,b)=>pri(a)-pri(b))){const sel=pri(it)===0,t=it.d.id,w=g.measureText(t).width+16,y=it.p[1]-(sel?30:27)-12,x=it.p[0]-w/2,box=[x-2,y-2,w+4,28];
+    if(!sel&&used.some(u=>box[0]<u[0]+u[2]&&box[0]+box[2]>u[0]&&box[1]<u[1]+u[3]&&box[1]+box[3]>u[1]))continue;used.push(box);pill([it.p[0],it.p[1]-(sel?30:27)],t,sel?"#c40f72":c.ink,c.bg)}
+};
+function detalle(d){const box=$("mcpdet");if(!d){box.hidden=true;return}const e=estadoR(d);
+  box.innerHTML='<button type="button" id="mcpdx" aria-label="Cerrar">×</button><b>'+esc(d.id)+'</b><div class="s">'+esc([d.importador,d.naviera].filter(Boolean).join(" · "))+'</div>'+
+  '<div class="r"><span class="chipr '+e[0]+'">'+esc(e[1])+'</span><span>Paso: <b>'+esc(d.paso_nombre||d.paso_actual||"Sin registrar")+'</b></span></div>'+
+  '<div class="r"><span>Costo extra: <b>'+fmt(d.costo_extra)+'</b></span>'+(d.responsable?'<span>Responsable: <b>'+esc(d.responsable)+'</b></span>':'')+'</div>'+
+  ((d.incidencias&&d.incidencias.length)?'<ul>'+d.incidencias.map(x=>'<li>'+esc(x)+'</li>').join("")+'</ul>':'')+
+  (d.ultima_nota?'<div class="s">Último reporte ('+esc(d.ultima_fecha||"")+'): '+esc(d.ultima_nota)+'</div>':'');
+  box.hidden=false;$("mcpdx").onclick=()=>{selR=null;box.hidden=true;window.__galiart&&window.__galiart.map.redraw()}}
+function resumenReal(ds){const ex=ds.filter(d=>d.dias_libres_restantes!=null&&d.dias_libres_restantes<0).length,pv=ds.filter(d=>d.dias_libres_restantes!=null&&d.dias_libres_restantes>=0&&d.dias_libres_restantes<=2).length,cost=ds.reduce((s,d)=>s+(+d.costo_extra||0),0);
+  return "Operación real · "+ds.length+" activo(s)"+(ex?" · "+ex+" excedido(s)":"")+(pv?" · "+pv+" por vencer":"")+(cost?" · "+fmt(cost):"")}
+
 window.__galiartApply=apply;
 try{
   const { App } = await import(${JSON.stringify(SDK_URL)});

@@ -1,7 +1,7 @@
 // Galiart · Worker: aplicación, API y servidor MCP (Streamable HTTP, JSON-RPC 2.0)
 import { handleOAuth, verifyBearer, unauthorized, json, corsPreflight, sha256hex } from "./oauth.js";
 import { UI_URI, MAPA_URI, UI_MIME, UI_CSP, MODULOS, DESTINOS, buildUiHtml, uiResource, mapaResource } from "./app-ui.js";
-import { presentar, VISTA } from "./formato.js";
+import { presentar, VISTA, usd, PASO_NOMBRE } from "./formato.js";
 import { REPORTE_URI, REPORTE_CSP, reporteHtml } from "./reporte-ui.js";
 
 const SERVER_INFO = { name: "galiart", title: "Galiart", version: "1.0.0" };
@@ -198,10 +198,13 @@ const TOOLS = [
     name: "ver_seguimiento_3d",
     title: "Ver seguimiento 3D",
     description:
-      "Muestra SOLO el mapa 3D del recorrido de un despacho (barco, puerto, depósito, aforo, camión y devolución del vacío), sin el resto del sistema. Úsala SOLO cuando el usuario pida explícitamente ver el mapa, el 3D o el recorrido de forma visual. NUNCA la uses para preguntar en qué paso va un despacho o cuánto cuesta: para eso usa leer_despacho. El mapa muestra el recorrido de referencia; los datos reales del despacho van en una franja arriba.",
+      "Muestra SOLO el mapa 3D del proceso de despacho, sin el resto del sistema. Por defecto pone en el mapa TODOS los despachos activos registrados, cada uno en el punto de su paso actual (agencia, SENAE, naviera, puerto, depósito, aforo, transporte, bodega, patio de vacíos), con color según sus días libres y aviso de incidencias; tocar un despacho muestra su detalle. Con un código lo resalta. Con vista demo, o un código D-01 a D-18, muestra el recorrido animado de demostración. Úsala SOLO cuando el usuario pida ver el mapa, el 3D o la trazabilidad visual. NUNCA la uses para responder en qué paso va un despacho o cuánto cuesta: para eso usa leer_despacho.",
     inputSchema: {
       type: "object",
-      properties: { despacho: { type: "string", description: "Código del despacho. Si se omite, muestra el primero de la demostración." } },
+      properties: {
+        despacho: { type: "string", description: "Código de un despacho registrado para resaltarlo, o D-01 a D-18 para la demostración. Si se omite, muestra todos los despachos activos registrados." },
+        vista: { type: "string", enum: ["real", "demo"], default: "real", description: "real: despachos registrados en la base · demo: recorrido de demostración animado" },
+      },
       additionalProperties: false,
     },
     annotations: { readOnlyHint: true },
@@ -343,21 +346,53 @@ const HANDLERS = {
   async ver_seguimiento_3d(env, a, ctx) {
     const code = str(a.despacho, 60);
     const out = { modulo: "seguimiento", url: `${ctx.origin}/#seguimiento`, titulo: "Seguimiento 3D" };
-    if (!code) return { ...out, demo: "D-01", mensaje: "Mapa 3D abierto con el despacho de demostración D-01." };
-    const demo = code.toUpperCase().match(/^D-?(\d{1,2})$/);
-    if (demo && Number(demo[1]) >= 1 && Number(demo[1]) <= 18) {
-      const c = "D-" + String(Number(demo[1])).padStart(2, "0");
-      const real = await env.DB.prepare("SELECT id FROM despachos WHERE id = ?").bind(code).first();
-      if (!real) return { ...out, demo: c, titulo: "Seguimiento 3D · " + c, mensaje: `Mapa 3D del despacho de demostración ${c}.` };
+    const demoDe = (c) => {
+      const m = c && c.toUpperCase().match(/^D-?(\d{1,2})$/);
+      return m && Number(m[1]) >= 1 && Number(m[1]) <= 18 ? "D-" + String(Number(m[1])).padStart(2, "0") : null;
+    };
+    // Demostración pedida de forma explícita
+    if (a.vista === "demo" || (code && demoDe(code) && !(await env.DB.prepare("SELECT id FROM despachos WHERE id = ?").bind(code).first()))) {
+      const c = demoDe(code) || "D-01";
+      return { ...out, modo: "demo", demo: c, titulo: "Seguimiento 3D · " + c + " (demostración)", mensaje: `Mapa 3D del despacho de demostración ${c}. Los datos son simulados.` };
     }
-    const d = await env.DB.prepare("SELECT * FROM despachos WHERE id = ?").bind(code).first();
-    if (!d) throw new ToolError(`No existe el despacho ${code}. Usa listar_despachos o un código de demostración D-01 a D-18.`);
-    const r = await conCosto(env, d);
+    // Operación real: todos los despachos activos de la base, ubicados según su paso
+    const rs = await env.DB.prepare(
+      `SELECT d.*, (SELECT nota FROM eventos e WHERE e.despacho_id = d.id AND e.nota IS NOT NULL ORDER BY e.fecha DESC, e.id DESC LIMIT 1) AS ultima_nota,
+              (SELECT fecha FROM eventos e WHERE e.despacho_id = d.id ORDER BY e.fecha DESC, e.id DESC LIMIT 1) AS ultima_fecha
+       FROM despachos d WHERE d.estado = 'activo' ORDER BY d.actualizado DESC LIMIT 200`
+    ).all();
+    let activos = await Promise.all((rs.results || []).map((d) => conCosto(env, d)));
+    if (code) {
+      const d = await env.DB.prepare("SELECT id, estado FROM despachos WHERE id = ?").bind(code).first();
+      if (!d) throw new ToolError(`No existe el despacho ${code}. Usa listar_despachos o pide la demostración.`);
+      if (d.estado !== "activo") {
+        const full = await conCosto(env, await env.DB.prepare("SELECT * FROM despachos WHERE id = ?").bind(code).first());
+        activos = [full, ...activos];
+      }
+    }
+    if (!activos.length) {
+      return { ...out, modo: "demo", demo: "D-01", titulo: "Seguimiento 3D · D-01 (demostración)", mensaje: "No hay despachos activos registrados, así que se muestra el despacho de demostración D-01 con datos simulados." };
+    }
+    const despachos = activos.map((d) => {
+      const inc = [];
+      if (d.dias_libres_restantes != null && d.dias_libres_restantes < 0) inc.push(`Excedido ${-d.dias_libres_restantes} día(s) de los días libres: ${usd(d.costo_extra)}`);
+      else if (d.dias_libres_restantes != null && d.dias_libres_restantes <= 2) inc.push(`Vencen los días libres en ${d.dias_libres_restantes} día(s)`);
+      if (d.paso_actual === "observacion") inc.push("Observación de SENAE pendiente de respuesta");
+      if (d.canal === "fisico" && ["canal_asignado", "posicionamiento", "aforo"].includes(d.paso_actual)) inc.push("Aforo físico");
+      if (!d.fecha_arribo) inc.push("Sin fecha de arribo registrada");
+      return {
+        id: d.id, importador: d.importador, naviera: d.naviera, responsable: d.responsable, estado: d.estado,
+        paso_actual: d.paso_actual, paso_nombre: PASO_NOMBRE[d.paso_actual] || null,
+        dias_libres_restantes: d.dias_libres_restantes, costo_extra: d.costo_extra,
+        ultima_nota: d.ultima_nota, ultima_fecha: d.ultima_fecha, incidencias: inc,
+      };
+    });
+    const conInc = despachos.filter((d) => d.incidencias.length);
+    const filas = despachos.map((d) => `| ${d.id} | ${d.importador || "—"} | ${d.paso_nombre || "Sin registrar"} | ${d.incidencias.join("; ") || "—"} |`).join("\n");
     return {
-      ...out,
-      titulo: "Seguimiento 3D · " + r.id,
-      real: { id: r.id, importador: r.importador, naviera: r.naviera, paso_actual: r.paso_actual, dias_libres_restantes: r.dias_libres_restantes, costo_extra: r.costo_extra, estado: r.estado },
-      mensaje: `Despacho ${r.id}: paso actual ${r.paso_actual || "sin registrar"}. El mapa 3D muestra el recorrido de referencia; los datos reales van en la franja superior.`,
+      ...out, modo: "real", foco: code || null, despachos,
+      titulo: "Seguimiento 3D · operación real",
+      mensaje: `## Seguimiento 3D · operación real\n\n${despachos.length} despacho(s) en el mapa, ${conInc.length} con incidencias.\n\n| Despacho | Importador | Dónde está | Incidencias |\n| --- | --- | --- | --- |\n${filas}`,
     };
   },
 
