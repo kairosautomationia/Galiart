@@ -1,5 +1,6 @@
 // Galiart · Worker: aplicación, API y servidor MCP (Streamable HTTP, JSON-RPC 2.0)
 import { handleOAuth, verifyBearer, unauthorized, json, corsPreflight, sha256hex } from "./oauth.js";
+import { UI_URI, UI_MIME, UI_CSP, MODULOS, buildUiHtml, uiResource } from "./app-ui.js";
 
 const SERVER_INFO = { name: "galiart", title: "Galiart", version: "1.0.0" };
 const PROTOCOLS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
@@ -7,7 +8,8 @@ const INSTRUCTIONS =
   "Galiart registra y sigue despachos de importación de una agencia de aduanas en Ecuador. " +
   "Usa guardar_despacho para crear o actualizar un despacho, registrar_evento para anotar el avance de un paso, " +
   "listar_despachos y buscar_despachos para encontrarlos, leer_despacho para ver el detalle con sus eventos y su costo, " +
-  "y resumen_hoy para saber qué despachos están por pasarse o ya se pasaron de los días libres y cuánto cuestan. " +
+  "resumen_hoy para saber qué despachos están por pasarse o ya se pasaron de los días libres y cuánto cuestan, " +
+  "abrir_galiart para mostrar el sistema Galiart dentro del chat, y ver_seguimiento_3d para ver el mapa 3D del recorrido de un despacho. " +
   "Las fechas van en formato AAAA-MM-DD. Los montos están en dólares.";
 
 const PASOS = [
@@ -151,6 +153,32 @@ const TOOLS = [
     },
     annotations: { readOnlyHint: true },
   },
+  {
+    name: "abrir_galiart",
+    title: "Abrir Galiart",
+    description:
+      "Muestra el sistema Galiart dentro del chat (panel, despachos, seguimiento 3D, flujo de trabajo, llegadas, reportes) y da el enlace para abrirlo en el navegador. Usa modulo para abrir una sección concreta.",
+    inputSchema: {
+      type: "object",
+      properties: { modulo: { type: "string", enum: MODULOS, default: "hoy", description: "Sección que se abre primero" } },
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true },
+    _meta: { ui: { resourceUri: UI_URI }, "ui/resourceUri": UI_URI },
+  },
+  {
+    name: "ver_seguimiento_3d",
+    title: "Ver seguimiento 3D",
+    description:
+      "Muestra dentro del chat el mapa 3D del recorrido de un despacho (barco, puerto, depósito, aforo, camión y devolución del vacío). Acepta el código de un despacho registrado en Galiart o un despacho de demostración (D-01 a D-18).",
+    inputSchema: {
+      type: "object",
+      properties: { despacho: { type: "string", description: "Código del despacho. Si se omite, muestra el primero de la demostración." } },
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true },
+    _meta: { ui: { resourceUri: UI_URI }, "ui/resourceUri": UI_URI },
+  },
 ];
 
 async function leer(env, id) {
@@ -275,6 +303,33 @@ const HANDLERS = {
     return leer(env, str(a.id, 60));
   },
 
+  async abrir_galiart(env, a, ctx) {
+    const modulo = MODULOS.includes(a.modulo) ? a.modulo : "hoy";
+    const url = `${ctx.origin}/#${modulo}`;
+    return { modulo, url, titulo: "Galiart · " + modulo, mensaje: `Galiart abierto en el módulo ${modulo}. También se puede abrir en el navegador: ${url}` };
+  },
+
+  async ver_seguimiento_3d(env, a, ctx) {
+    const code = str(a.despacho, 60);
+    const out = { modulo: "seguimiento", url: `${ctx.origin}/#seguimiento`, titulo: "Seguimiento 3D" };
+    if (!code) return { ...out, demo: "D-01", mensaje: "Mapa 3D abierto con el despacho de demostración D-01." };
+    const demo = code.toUpperCase().match(/^D-?(\d{1,2})$/);
+    if (demo && Number(demo[1]) >= 1 && Number(demo[1]) <= 18) {
+      const c = "D-" + String(Number(demo[1])).padStart(2, "0");
+      const real = await env.DB.prepare("SELECT id FROM despachos WHERE id = ?").bind(code).first();
+      if (!real) return { ...out, demo: c, titulo: "Seguimiento 3D · " + c, mensaje: `Mapa 3D del despacho de demostración ${c}.` };
+    }
+    const d = await env.DB.prepare("SELECT * FROM despachos WHERE id = ?").bind(code).first();
+    if (!d) throw new ToolError(`No existe el despacho ${code}. Usa listar_despachos o un código de demostración D-01 a D-18.`);
+    const r = await conCosto(env, d);
+    return {
+      ...out,
+      titulo: "Seguimiento 3D · " + r.id,
+      real: { id: r.id, importador: r.importador, naviera: r.naviera, paso_actual: r.paso_actual, dias_libres_restantes: r.dias_libres_restantes, costo_extra: r.costo_extra, estado: r.estado },
+      mensaje: `Despacho ${r.id}: paso actual ${r.paso_actual || "sin registrar"}. El mapa 3D muestra el recorrido de referencia; los datos reales van en la franja superior.`,
+    };
+  },
+
   async resumen_hoy(env, a) {
     const umbral = Number.isInteger(a.umbral_dias) ? a.umbral_dias : 2;
     const r = await env.DB.prepare("SELECT * FROM despachos WHERE estado = 'activo' AND fecha_arribo IS NOT NULL").all();
@@ -308,6 +363,7 @@ const rpcResult = (id, result) => ({ jsonrpc: "2.0", id, result });
 const rpcError = (id, code, message) => ({ jsonrpc: "2.0", id: id ?? null, error: { code, message } });
 
 async function handleRpc(env, msg, origin) {
+  const ctx = { origin };
   if (!msg || msg.jsonrpc !== "2.0" || typeof msg.method !== "string") return rpcError(msg?.id, -32600, "Solicitud no válida");
   const isNotification = msg.id === undefined || msg.id === null;
   const { method, params = {} } = msg;
@@ -319,7 +375,7 @@ async function handleRpc(env, msg, origin) {
       const v = PROTOCOLS.includes(params.protocolVersion) ? params.protocolVersion : PROTOCOLS[0];
       return rpcResult(msg.id, {
         protocolVersion: v,
-        capabilities: { tools: { listChanged: false } },
+        capabilities: { tools: { listChanged: false }, resources: { listChanged: false } },
         serverInfo: {
           ...SERVER_INFO,
           websiteUrl: origin + "/",
@@ -340,7 +396,7 @@ async function handleRpc(env, msg, origin) {
       const h = HANDLERS[params.name];
       if (!h) return rpcError(msg.id, -32602, `Herramienta desconocida: ${params.name}`);
       try {
-        const data = await h(env, params.arguments || {});
+        const data = await h(env, params.arguments || {}, ctx);
         return rpcResult(msg.id, { content: [{ type: "text", text: JSON.stringify(data, null, 2) }], structuredContent: data, isError: false });
       } catch (e) {
         const text = e instanceof ToolError ? e.message : "Error interno de Galiart";
@@ -349,7 +405,14 @@ async function handleRpc(env, msg, origin) {
       }
     }
     case "resources/list":
-      return rpcResult(msg.id, { resources: [] });
+      return rpcResult(msg.id, { resources: [uiResource(origin)] });
+    case "resources/templates/list":
+      return rpcResult(msg.id, { resourceTemplates: [] });
+    case "resources/read": {
+      if (params.uri !== UI_URI) return rpcError(msg.id, -32002, `Recurso no encontrado: ${params.uri}`);
+      const text = await buildUiHtml(env, origin);
+      return rpcResult(msg.id, { contents: [{ uri: UI_URI, mimeType: UI_MIME, text, _meta: { ui: { csp: UI_CSP, prefersBorder: true } } }] });
+    }
     case "prompts/list":
       return rpcResult(msg.id, { prompts: [] });
     default:
