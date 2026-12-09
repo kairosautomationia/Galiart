@@ -34,7 +34,9 @@ html.mapa #main{height:auto;overflow:visible}
 html.mapa #tr{padding:0!important;display:block!important}
 html.mapa #tr>:not(#st){display:none!important}
 html.mapa #st{display:block;margin:0}
-html.mapa #st>:not(:first-child),html.mapa #st .row{display:none!important}
+html.mapa #st>:not(:first-child),html.mapa #st>div>.row{display:none!important}
+#mcppend{background:var(--hot);color:#fff;border-radius:999px;padding:2px 10px;font-size:13px;font-weight:700;margin-left:8px}
+#mcppend[hidden]{display:none}
 html.mapa #mp{height:var(--mh);border-radius:0;margin:0}
 html.mapa #mcpbar{padding:8px 12px}
 html.mapa #mcpreal{padding:8px 12px;font-size:14px}
@@ -57,7 +59,7 @@ const VISTA=${JSON.stringify(vista)},ORIGIN=${JSON.stringify(origin)};
 const root=document.documentElement;root.classList.add("mcp");if(VISTA==="mapa")root.classList.add("mapa");
 const main=$("main");
 const bar=document.createElement("div");bar.id="mcpbar";
-bar.innerHTML='<span id="mcpmsg">'+(VISTA==="mapa"?"Seguimiento 3D":"Galiart")+'</span><div class="b"><button id="mcpfull" type="button">Pantalla completa</button><button id="mcpweb" type="button">Abrir en el navegador</button></div>';
+bar.innerHTML='<span><span id="mcpmsg">'+(VISTA==="mapa"?"Seguimiento 3D":"Galiart")+'</span><span id="mcppend" hidden></span></span><div class="b"><button id="mcpfull" type="button">Pantalla completa</button><button id="mcpweb" type="button">Abrir en el navegador</button></div>';
 const real=document.createElement("p");real.id="mcpreal";real.hidden=true;real.setAttribute("role","status");
 const card=document.createElement("div");card.id="mcpcard";card.hidden=true;
 card.innerHTML=${JSON.stringify(LOGO)}+'<div class="t"><b id="mcpct">Abrir Galiart</b><small id="mcpcu"></small></div><div class="b"><button id="mcpgo" class="go" type="button">Abrir en el navegador</button><button id="mcphere" type="button">Ver aquí en el chat</button></div>';
@@ -93,6 +95,7 @@ $("mcpweb").onclick=abrirWeb;$("mcpgo").onclick=abrirWeb;
 $("mcphere").onclick=()=>compacto(false);
 $("mcpfull").onclick=()=>pedirModo(full?"inline":"fullscreen");
 if(VISTA==="mapa")ready().then(g=>{g.nav("seguimiento");relayout()});
+const pend=[];addEventListener("galiart:revisar",ev=>{pend.push(ev.detail);const n=$("mcppend");n.hidden=false;n.textContent=pend.length===1?"1 alerta para revisar en Hoy":pend.length+" alertas para revisar en Hoy";n.title=pend.map(p=>p.code+": "+p.txt).join(" · ");url=ORIGIN+"/#hoy"});
 window.__galiartApply=apply;
 try{
   const { App } = await import(${JSON.stringify(SDK_URL)});
