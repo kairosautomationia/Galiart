@@ -2,7 +2,7 @@
 // Dos vistas: "sistema" (la app completa) y "mapa" (solo el mapa 3D de seguimiento).
 
 // La versión va en la dirección: al cambiarla, Claude carga la vista nueva en vez de una copia guardada.
-export const UI_VERSION = "v7";
+export const UI_VERSION = "v8";
 export const UI_URI = `ui://galiart/sistema-${UI_VERSION}`;
 export const MAPA_URI = `ui://galiart/mapa3d-${UI_VERSION}`;
 export const UI_MIME = "text/html;profile=mcp-app";
@@ -43,6 +43,8 @@ html.mapa.full{--mh:calc(100vh - 56px)}
 html.mapa #ask{position:absolute;top:12px;left:12px;right:84px;width:auto;max-width:470px;z-index:20}
 #mcpplay{min-width:118px}
 html.real #ov,html.real #fol,html.real #mcpplay,html.real #ask{display:none!important}
+html:not(.real) #mcpanim{display:none!important}
+#mcpanim{min-width:118px}
 #mcpdet{position:absolute;top:12px;left:12px;width:min(340px,calc(100% - 96px));background:var(--pan);border:1px solid var(--line);border-radius:12px;box-shadow:0 2px 12px rgba(0,0,0,.2);padding:12px 14px;font-size:14px;z-index:21}
 #mcpdet[hidden]{display:none}
 #mcpdet b{font-weight:800}#mcpdet>b{font-size:17px}
@@ -77,7 +79,7 @@ const VISTA=${JSON.stringify(vista)},ORIGIN=${JSON.stringify(origin)};
 const root=document.documentElement;root.classList.add("mcp");if(VISTA==="mapa")root.classList.add("mapa");
 const main=$("main");
 const bar=document.createElement("div");bar.id="mcpbar";
-bar.innerHTML='<span><span id="mcpmsg">'+(VISTA==="mapa"?"Seguimiento 3D":"Galiart")+'</span><span id="mcppend" hidden></span></span><div class="b">'+(VISTA==="mapa"?'<button id="mcpplay" class="go" type="button">Pausar</button>':'')+'<button id="mcpfull" type="button">Pantalla completa</button><button id="mcpweb" type="button">Abrir en el navegador</button></div>';
+bar.innerHTML='<span><span id="mcpmsg">'+(VISTA==="mapa"?"Seguimiento 3D":"Galiart")+'</span><span id="mcppend" hidden></span></span><div class="b">'+(VISTA==="mapa"?'<button id="mcpplay" class="go" type="button">Pausar</button><button id="mcpanim" class="go" type="button">▶ Animar</button>':'')+'<button id="mcpfull" type="button">Pantalla completa</button><button id="mcpweb" type="button">Abrir en el navegador</button></div>';
 const real=document.createElement("p");real.id="mcpreal";real.hidden=true;real.setAttribute("role","status");
 const card=document.createElement("div");card.id="mcpcard";card.hidden=true;
 card.innerHTML=${JSON.stringify(LOGO)}+'<div class="t"><b id="mcpct">Abrir Galiart</b><small id="mcpcu"></small></div><div class="b"><button id="mcpgo" class="go" type="button">Abrir en el navegador</button><button id="mcphere" type="button">Ver aquí en el chat</button></div>';
@@ -96,9 +98,12 @@ async function apply(sc){
   if(sc.modo==="real"){
     window.__RM=true;root.classList.add("real");if(g.run)g.run(false);REAL=sc.despachos||[];selR=sc.foco?REAL.find(d=>d.id===sc.foco)||null:null;
     g.nav("seguimiento");g.map.center(640,380,1.45);
-    $("mcpmsg").textContent=resumenReal(REAL);real.hidden=true;detalle(selR);g.map.redraw();relayout();return;
+    $("mcpmsg").textContent=resumenReal(REAL);real.hidden=true;window.__RMsim=false;window.__RMtag=null;detalle(selR);g.map.redraw();relayout();
+    const ab=$("mcpanim");if(ab)ab.onclick=()=>{if(SIM)finAnim();else animar(selR||masCritico())};
+    if(!CALMO&&REAL.length)setTimeout(()=>animar(selR||masCritico()),600);
+    return;
   }
-  window.__RM=false;root.classList.remove("real");
+  if(SIM)finAnim();window.__RM=false;window.__RMsim=false;window.__RMrun=false;window.__RMtag=null;root.classList.remove("real");
   if(sc.modulo&&VISTA!=="mapa")mod=sc.modulo;
   if(sc.url)url=sc.url;
   if(sc.demo&&g.pick(sc.demo)&&VISTA!=="mapa")mod="seguimiento";
@@ -148,7 +153,7 @@ window.__galiartOverlay=({g,P,PN,c,pill})=>{
     ds.forEach((d,i)=>{const a=i/n*Math.PI*2-Math.PI/2;items.push({d,x:base[0]+Math.cos(a)*rad,y:base[1]+Math.sin(a)*rad})})}
   items.forEach(it=>{it.g0=P(it.x,it.y,0);it.p=P(it.x,it.y,48)});items.sort((a,b)=>a.p[1]-b.p[1]);
   lastPN=PN;const tnow=performance.now()/1000;let animar=false;
-  if(!REC)items.forEach((it,i)=>{const pk=previo(it.d);if(!pk)return;const from=lugarXY(pk,PN);if(!from)return;const to=[it.x,it.y],col=COLR[estadoR(it.d)[0]],pts=arco(P,from,to,70);
+  if(!REC&&!SIM)items.forEach((it,i)=>{const pk=previo(it.d);if(!pk)return;const from=lugarXY(pk,PN);if(!from)return;const to=[it.x,it.y],col=COLR[estadoR(it.d)[0]],pts=arco(P,from,to,70);
     g.save();g.setLineDash([5,6]);g.lineWidth=2.5;g.strokeStyle=col;g.globalAlpha=.55;g.beginPath();pts.forEach((q,j)=>j?g.lineTo(q[0],q[1]):g.moveTo(q[0],q[1]));g.stroke();g.restore();
     if(!CALMO){const ph=((tnow*.38+i*.29)%1),q=enArco(P,from,to,70,easeIO(ph));g.beginPath();g.arc(q[0],q[1],5.5,0,7);g.fillStyle=col;g.fill();g.lineWidth=2;g.strokeStyle="#fff";g.stroke();animar=true}});
   if(REC){const segs=REC.pts.length-1,dur=1.4,el=tnow-REC.t0,si=Math.min(segs-1,Math.floor(el/dur)),f=Math.min(1,(el-si*dur)/dur);
@@ -171,6 +176,16 @@ window.__galiartOverlay=({g,P,PN,c,pill})=>{
   if(animar&&window.__galVis&&window.__galiart)window.__galiart.map.redraw();
 };
 const PN_NOMBRE={documentos:"Documentos recibidos",clasificacion:"Clasificación",control_previo:"Control previo",manifiesto:"Manifiesto",dai_transmitida:"DAI transmitida",liquidacion:"Liquidación",tributos_pagados:"Tributos pagados",canal_asignado:"Canal asignado",arribo:"Arribo",ingreso_deposito:"Ingreso al depósito",carta_salida:"Carta de salida",posicionamiento:"Posicionamiento",aforo:"Aforo",observacion:"Observación",salida_autorizada:"Salida autorizada",turno_retiro:"Turno de retiro",retiro:"Retiro",transporte:"Transporte",entrega:"Entrega",devolucion_vacio:"Devolución del vacío"};
+const PASO_K={documentos:"a",clasificacion:"b",control_previo:"c",manifiesto:"m",dai_transmitida:"e",liquidacion:"f",tributos_pagados:"g",canal_asignado:"h",arribo:"d",ingreso_deposito:"i",carta_salida:"l",posicionamiento:"j1",aforo:"j",observacion:"j2",salida_autorizada:"k",turno_retiro:"n",retiro:"o",transporte:"p",entrega:"q",devolucion_vacio:"r"};
+let SIM=null,simTimer=null;
+function finAnim(){window.__RMrun=false;const g=window.__galiart;if(simTimer){clearInterval(simTimer);simTimer=null}const sp=$("spd");if(sp)sp.value="1";if(g&&g.sim){g.sim.stop();g.sim.follow(false);g.map.center(640,380,1.45)}const d=SIM&&SIM.d;SIM=null;$("mcpanim").textContent="▶ Animar";$("mcpmsg").textContent=resumenReal(REAL);if(d){selR=d;detalle(d)}if(g)g.map.redraw()}
+function animar(d){const g=window.__galiart;if(!g||!g.sim||!d)return;if(SIM)finAnim();REC=null;
+  const target=PASO_K[d.paso_actual]||"a",i=(d.canal==="fisico"||target==="j1")?1:(target==="j2"?4:5);
+  window.__RMsim=true;window.__RMrun=true;window.__RMtag=d.id;selR=d;$("mcpdet").hidden=true;g.sim.follow(true);
+  const sp=$("spd");if(sp)sp.value="2";const ti=g.sim.start(i,target);SIM={d,ti};$("mcpanim").textContent="■ Detener";
+  $("mcpmsg").textContent="Recorrido animado de "+d.id+" hasta: "+(d.paso_nombre||"inicio");
+  simTimer=setInterval(()=>{if(!SIM)return;if(g.sim.cur()>=SIM.ti){finAnim()}},200)}
+function masCritico(){const o=REAL.slice().sort((a,b)=>(b.costo_extra||0)-(a.costo_extra||0)||((a.dias_libres_restantes??99)-(b.dias_libres_restantes??99)));return o[0]}
 function recorrido(d){if(!lastPN||!d.ruta||d.ruta.length<2)return;const pts=[],steps=[];
   for(const e of d.ruta){const k=LUGAR[e.paso]||"A",xy=lugarXY(k,lastPN);if(!xy)continue;const prev=pts[pts.length-1];if(prev&&prev[0]===xy[0]&&prev[1]===xy[1]){steps[steps.length-1]={nombre:PN_NOMBRE[e.paso]||e.paso,fecha:e.fecha};continue}pts.push(xy);steps.push({nombre:PN_NOMBRE[e.paso]||e.paso,fecha:e.fecha})}
   if(pts.length<2){pts.push(pts[0]);steps.push(steps[0])}
@@ -181,8 +196,8 @@ function detalle(d){const box=$("mcpdet");if(!d){box.hidden=true;return}const e=
   '<div class="r"><span>Costo extra: <b>'+fmt(d.costo_extra)+'</b></span>'+(d.responsable?'<span>Responsable: <b>'+esc(d.responsable)+'</b></span>':'')+'</div>'+
   ((d.incidencias&&d.incidencias.length)?'<ul>'+d.incidencias.map(x=>'<li>'+esc(x)+'</li>').join("")+'</ul>':'')+
   (d.ultima_nota?'<div class="s">Último reporte ('+esc(d.ultima_fecha||"")+'): '+esc(d.ultima_nota)+'</div>':'')+
-  ((d.ruta&&d.ruta.length>1)?'<div class="r"><button type="button" class="go" id="mcprec">▶ Ver recorrido ('+d.ruta.length+' pasos)</button></div>':'');
-  box.hidden=false;if($("mcprec"))$("mcprec").onclick=()=>recorrido(d);$("mcpdx").onclick=()=>{selR=null;box.hidden=true;window.__galiart&&window.__galiart.map.redraw()}}
+  ((d.ruta&&d.ruta.length)?'<div class="r"><button type="button" class="go" id="mcprec">▶ Ver recorrido animado</button></div>':'');
+  box.hidden=false;if($("mcprec"))$("mcprec").onclick=()=>animar(d);$("mcpdx").onclick=()=>{selR=null;box.hidden=true;window.__galiart&&window.__galiart.map.redraw()}}
 function resumenReal(ds){const ex=ds.filter(d=>d.dias_libres_restantes!=null&&d.dias_libres_restantes<0).length,pv=ds.filter(d=>d.dias_libres_restantes!=null&&d.dias_libres_restantes>=0&&d.dias_libres_restantes<=2).length,cost=ds.reduce((s,d)=>s+(+d.costo_extra||0),0);
   return "Operación real · "+ds.length+" activo(s)"+(ex?" · "+ex+" excedido(s)":"")+(pv?" · "+pv+" por vencer":"")+(cost?" · "+fmt(cost):"")}
 

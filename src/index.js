@@ -398,7 +398,7 @@ const HANDLERS = {
       if (d.canal === "fisico" && ["canal_asignado", "posicionamiento", "aforo"].includes(d.paso_actual)) inc.push("Aforo físico");
       if (!d.fecha_arribo) inc.push("Sin fecha de arribo registrada");
       return {
-        id: d.id, importador: d.importador, naviera: d.naviera, responsable: d.responsable, estado: d.estado,
+        id: d.id, importador: d.importador, naviera: d.naviera, responsable: d.responsable, estado: d.estado, canal: d.canal,
         paso_actual: d.paso_actual, paso_nombre: PASO_NOMBRE[d.paso_actual] || null,
         dias_libres_restantes: d.dias_libres_restantes, costo_extra: d.costo_extra,
         ultima_nota: d.ultima_nota, ultima_fecha: d.ultima_fecha, incidencias: inc, ruta: rutas[d.id] || [],
