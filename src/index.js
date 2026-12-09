@@ -6,11 +6,12 @@ const SERVER_INFO = { name: "galiart", title: "Galiart", version: "1.0.0" };
 const PROTOCOLS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 const INSTRUCTIONS =
   "Galiart registra y sigue despachos de importación de una agencia de aduanas en Ecuador. " +
-  "Usa guardar_despacho para crear o actualizar un despacho, registrar_evento para anotar el avance de un paso, " +
-  "listar_despachos y buscar_despachos para encontrarlos, leer_despacho para ver el detalle con sus eventos y su costo, " +
-  "resumen_hoy para saber qué despachos están por pasarse o ya se pasaron de los días libres y cuánto cuestan, " +
-  "abrir_galiart para mostrar el sistema Galiart dentro del chat, y ver_seguimiento_3d para ver el mapa 3D del recorrido de un despacho. " +
-  "Las fechas van en formato AAAA-MM-DD. Los montos están en dólares.";
+  "Cómo elegir: para un resumen, balance o cómo va la situación usa resumen_general; para lo urgente o qué resolver hoy, resumen_hoy; " +
+  "para un despacho concreto, leer_despacho; para listas con filtros, listar_despachos; para buscar un dato suelto, buscar_despachos; " +
+  "para crear un despacho o corregir sus datos, guardar_despacho; para anotar que un paso ocurrió, registrar_evento. " +
+  "Responde siempre con texto a partir de esos datos. Usa abrir_galiart o ver_seguimiento_3d solo si el usuario pide explícitamente abrir o ver la interfaz, una pantalla o el mapa 3D; " +
+  "nunca para responder preguntas, porque la interfaz muestra datos de demostración. " +
+  "Las fechas van en formato AAAA-MM-DD y los montos en dólares.";
 
 const PASOS = [
   "documentos", "clasificacion", "control_previo", "manifiesto", "dai_transmitida", "liquidacion", "tributos_pagados",
@@ -61,7 +62,7 @@ const TOOLS = [
     name: "guardar_despacho",
     title: "Guardar despacho",
     description:
-      "Crea un despacho de importación o actualiza uno existente (por su código). Solo se cambian los campos que envíes.",
+      "Crea un despacho nuevo o corrige sus datos fijos (importador, mercancía, naviera, contenedores, fecha de arribo, días libres, tarifa, canal, responsable, notas). Solo cambia los campos enviados. No la uses para anotar que un paso ocurrió: para eso usa registrar_evento.",
     inputSchema: {
       type: "object",
       properties: {
@@ -74,7 +75,6 @@ const TOOLS = [
         dias_libres: { type: "integer", minimum: 0, description: "Días libres de la naviera" },
         tarifa_demoraje: { type: "number", minimum: 0, description: "Dólares por contenedor por día de demoraje" },
         canal: { type: "string", enum: CANALES, description: "Canal de aforo" },
-        paso_actual: { type: "string", enum: PASOS },
         estado: { type: "string", enum: ["activo", "cerrado"] },
         responsable: { type: "string" },
         notas: { type: "string" },
@@ -87,7 +87,8 @@ const TOOLS = [
   {
     name: "registrar_evento",
     title: "Registrar evento",
-    description: "Anota que un paso del despacho ocurrió en una fecha y actualiza su paso actual. El paso devolucion_vacio cierra el despacho.",
+    description:
+      "Anota que un paso del proceso ocurrió en una fecha (por ejemplo: pagó tributos, se hizo el aforo, se retiró el contenedor) y mueve el despacho a ese paso. El paso devolucion_vacio cierra el despacho. Úsala para todo avance del proceso.",
     inputSchema: {
       type: "object",
       properties: {
@@ -104,7 +105,8 @@ const TOOLS = [
   {
     name: "listar_despachos",
     title: "Listar despachos",
-    description: "Lista despachos con su costo y días libres restantes. Filtra por estado, naviera o responsable.",
+    description:
+      "Devuelve en texto la lista de despachos con su paso, días libres restantes y costo extra. Filtra por estado, naviera o responsable. Úsala cuando pidan \"qué despachos hay\", \"los de Naviera B\" o \"los de Ana\". No abre ninguna pantalla.",
     inputSchema: {
       type: "object",
       properties: {
@@ -120,7 +122,8 @@ const TOOLS = [
   {
     name: "buscar_despachos",
     title: "Buscar despachos",
-    description: "Busca texto en código, importador, mercancía, naviera, responsable, notas y notas de eventos.",
+    description:
+      "Busca una palabra o frase dentro de los despachos (código, importador, mercancía, naviera, responsable, notas y notas de los eventos). Úsala cuando el usuario recuerde un dato suelto, por ejemplo \"el del certificado de origen\". No abre ninguna pantalla.",
     inputSchema: {
       type: "object",
       properties: { texto: { type: "string", minLength: 1 }, limite: { type: "integer", minimum: 1, maximum: 100, default: 20 } },
@@ -132,7 +135,8 @@ const TOOLS = [
   {
     name: "leer_despacho",
     title: "Leer despacho",
-    description: "Devuelve el detalle de un despacho, sus eventos en orden y el cálculo de días libres y costo extra.",
+    description:
+      "Devuelve en texto el detalle de UN despacho: datos, historial de pasos con fechas, días transcurridos, días libres restantes y costo extra. Úsala cuando pregunten cómo va un despacho concreto. No abre ninguna pantalla.",
     inputSchema: {
       type: "object",
       properties: { id: { type: "string" } },
@@ -142,10 +146,22 @@ const TOOLS = [
     annotations: { readOnlyHint: true },
   },
   {
+    name: "resumen_general",
+    title: "Resumen general",
+    description:
+      "Devuelve en texto el panorama completo de los despachos registrados: cuántos activos y cerrados, cuántos excedidos o por vencer, costo extra acumulado, y el reparto por paso, naviera y responsable. Úsala cuando pidan un resumen, cómo va la situación, un reporte, un balance o cifras generales. Es la herramienta por defecto para cualquier resumen. No abre ninguna pantalla.",
+    inputSchema: {
+      type: "object",
+      properties: { umbral_dias: { type: "integer", minimum: 0, maximum: 30, default: 2, description: "Cuenta como por vencer si quedan estos días libres o menos" } },
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true },
+  },
+  {
     name: "resumen_hoy",
     title: "Qué resolver hoy",
     description:
-      "Lista los despachos activos que ya se pasaron de los días libres o les quedan pocos, ordenados por dinero en riesgo.",
+      "Devuelve en texto las alertas del día: los despachos activos que ya se pasaron de los días libres o están por pasarse, ordenados por dinero en riesgo, con responsable. Úsala para \"qué tengo que resolver hoy\", \"qué está en riesgo\" o \"qué urge\". No abre ninguna pantalla.",
     inputSchema: {
       type: "object",
       properties: { umbral_dias: { type: "integer", minimum: 0, maximum: 30, default: 2, description: "Avisar si quedan estos días libres o menos" } },
@@ -157,7 +173,7 @@ const TOOLS = [
     name: "abrir_galiart",
     title: "Abrir Galiart",
     description:
-      "Muestra el sistema Galiart dentro del chat (panel, despachos, seguimiento 3D, flujo de trabajo, llegadas, reportes) y da el enlace para abrirlo en el navegador. Usa modulo para abrir una sección concreta.",
+      "Abre la INTERFAZ VISUAL de Galiart dentro del chat. Úsala SOLO cuando el usuario pida explícitamente abrir, mostrar o ver el sistema, la pantalla, la interfaz o un módulo (por ejemplo \"abre Galiart\", \"muéstrame la pantalla de reportes\"). NUNCA la uses para resúmenes, preguntas, cifras o estados: esa interfaz muestra datos de demostración, no los despachos registrados. Para resúmenes usa resumen_general; para urgencias, resumen_hoy.",
     inputSchema: {
       type: "object",
       properties: { modulo: { type: "string", enum: MODULOS, default: "hoy", description: "Sección que se abre primero" } },
@@ -170,7 +186,7 @@ const TOOLS = [
     name: "ver_seguimiento_3d",
     title: "Ver seguimiento 3D",
     description:
-      "Muestra dentro del chat el mapa 3D del recorrido de un despacho (barco, puerto, depósito, aforo, camión y devolución del vacío). Acepta el código de un despacho registrado en Galiart o un despacho de demostración (D-01 a D-18).",
+      "Abre el MAPA 3D del recorrido de un despacho dentro del chat. Úsala SOLO cuando el usuario pida explícitamente ver el mapa, el 3D o el recorrido de forma visual. NUNCA la uses para preguntar en qué paso va un despacho o cuánto cuesta: para eso usa leer_despacho. El mapa muestra el recorrido de referencia; los datos reales del despacho van en una franja arriba.",
     inputSchema: {
       type: "object",
       properties: { despacho: { type: "string", description: "Código del despacho. Si se omite, muestra el primero de la demostración." } },
@@ -217,10 +233,6 @@ const HANDLERS = {
     if (a.canal !== undefined) {
       if (!CANALES.includes(a.canal)) throw new ToolError("canal no válido");
       campos.canal = a.canal;
-    }
-    if (a.paso_actual !== undefined) {
-      if (!PASOS.includes(a.paso_actual)) throw new ToolError("paso_actual no válido");
-      campos.paso_actual = a.paso_actual;
     }
     if (a.estado !== undefined) {
       if (!["activo", "cerrado"].includes(a.estado)) throw new ToolError("estado no válido");
@@ -327,6 +339,46 @@ const HANDLERS = {
       titulo: "Seguimiento 3D · " + r.id,
       real: { id: r.id, importador: r.importador, naviera: r.naviera, paso_actual: r.paso_actual, dias_libres_restantes: r.dias_libres_restantes, costo_extra: r.costo_extra, estado: r.estado },
       mensaje: `Despacho ${r.id}: paso actual ${r.paso_actual || "sin registrar"}. El mapa 3D muestra el recorrido de referencia; los datos reales van en la franja superior.`,
+    };
+  },
+
+  async resumen_general(env, a) {
+    const umbral = Number.isInteger(a.umbral_dias) ? a.umbral_dias : 2;
+    const r = await env.DB.prepare("SELECT * FROM despachos").all();
+    const todos = await Promise.all((r.results || []).map((d) => conCosto(env, d)));
+    const activos = todos.filter((d) => d.estado === "activo");
+    const cerrados = todos.filter((d) => d.estado === "cerrado");
+    const conFecha = activos.filter((d) => d.dias_libres_restantes != null);
+    const excedidos = conFecha.filter((d) => d.dias_libres_restantes < 0);
+    const porVencer = conFecha.filter((d) => d.dias_libres_restantes >= 0 && d.dias_libres_restantes <= umbral);
+    const r2 = (n) => Math.round(n * 100) / 100;
+    const contar = (lista, k) => {
+      const m = {};
+      for (const d of lista) {
+        const v = d[k] || "sin dato";
+        m[v] = m[v] || { cantidad: 0, costo_extra: 0 };
+        m[v].cantidad++;
+        m[v].costo_extra = r2(m[v].costo_extra + (d.costo_extra || 0));
+      }
+      return m;
+    };
+    return {
+      fecha: hoy(),
+      total: todos.length,
+      activos: activos.length,
+      cerrados: cerrados.length,
+      sin_fecha_arribo: activos.length - conFecha.length,
+      excedidos: excedidos.length,
+      por_vencer: porVencer.length,
+      dentro_de_plazo: conFecha.length - excedidos.length - porVencer.length,
+      costo_extra_activos: r2(activos.reduce((t, d) => t + (d.costo_extra || 0), 0)),
+      costo_extra_cerrados: r2(cerrados.reduce((t, d) => t + (d.costo_extra || 0), 0)),
+      activos_por_paso: contar(activos, "paso_actual"),
+      activos_por_naviera: contar(activos, "naviera"),
+      activos_por_responsable: contar(activos, "responsable"),
+      mas_costosos: [...activos].sort((x, y) => (y.costo_extra || 0) - (x.costo_extra || 0))
+        .filter((d) => d.costo_extra > 0).slice(0, 5)
+        .map((d) => ({ id: d.id, importador: d.importador, paso_actual: d.paso_actual, costo_extra: d.costo_extra, responsable: d.responsable })),
     };
   },
 

@@ -81,7 +81,7 @@ assert.equal(j.result.serverInfo.name, "galiart"); assert.equal(j.result.serverI
 assert.doesNotMatch(j.result.instructions, /Galiard/); const ini_caps = j.result.capabilities; ok("initialize");
 r = await call("/mcp", { method: "POST", headers: { Authorization: "Bearer " + AT }, body: '{"jsonrpc":"2.0","method":"notifications/initialized"}' }); assert.equal(r.status, 202); ok("notificación 202");
 j = await rpc("tools/list"); const names = j.result.tools.map((x) => x.name);
-assert.deepEqual(names, ["guardar_despacho", "registrar_evento", "listar_despachos", "buscar_despachos", "leer_despacho", "resumen_hoy", "abrir_galiart", "ver_seguimiento_3d"]); ok("tools/list");
+assert.deepEqual(names, ["guardar_despacho", "registrar_evento", "listar_despachos", "buscar_despachos", "leer_despacho", "resumen_general", "resumen_hoy", "abrir_galiart", "ver_seguimiento_3d"]); ok("tools/list");
 const tAbrir = j.result.tools.find((x) => x.name === "abrir_galiart");
 assert.equal(tAbrir._meta.ui.resourceUri, "ui://galiart/sistema"); assert.equal(tAbrir._meta["ui/resourceUri"], "ui://galiart/sistema"); ok("herramienta enlazada a la interfaz");
 assert.ok(ini_caps.resources); ok("capacidad resources");
@@ -106,6 +106,8 @@ x = await tool("buscar_despachos", { texto: "certificado" }); assert.deepEqual(x
 x = await tool("buscar_despachos", { texto: "programado" }); assert.deepEqual(x.structuredContent.despachos.map((v) => v.id), ["D-002"]); ok("buscar en eventos");
 x = await tool("leer_despacho", { id: "D-002" }); assert.equal(x.structuredContent.eventos.length, 1); assert.equal(x.structuredContent.dias_libres_restantes, 2); ok("leer");
 x = await tool("leer_despacho", { id: "NO" }); assert.equal(x.isError, true); ok("leer inexistente");
+x = await tool("resumen_general", {}); { const g = x.structuredContent; assert.equal(g.total, 3); assert.equal(g.activos, 3); assert.equal(g.excedidos, 1); assert.equal(g.por_vencer, 1); assert.equal(g.costo_extra_activos, 480); assert.equal(g.mas_costosos[0].id, "D-001"); assert.equal(g.activos_por_naviera["Naviera A"].cantidad, 1); } ok("resumen_general");
+x = await tool("guardar_despacho", { id: "D-001", paso_actual: "aforo" }); assert.equal(x.isError, false); assert.notEqual(x.structuredContent.despacho.paso_actual, "aforo"); ok("guardar no mueve el paso");
 x = await tool("resumen_hoy", {}); assert.deepEqual(x.structuredContent.despachos.map((v) => v.id), ["D-001", "D-002"]); assert.equal(x.structuredContent.costo_extra_total, 480); ok("resumen_hoy");
 x = await tool("registrar_evento", { despacho_id: "D-001", paso: "devolucion_vacio" }); assert.equal(x.structuredContent.despacho.estado, "cerrado"); ok("devolución cierra el despacho");
 x = await tool("listar_despachos", { estado: "cerrado" }); assert.equal(x.structuredContent.total, 1); ok("listar cerrados");
