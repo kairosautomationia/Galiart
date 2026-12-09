@@ -1,6 +1,6 @@
 // Galiart · Worker: aplicación, API y servidor MCP (Streamable HTTP, JSON-RPC 2.0)
 import { handleOAuth, verifyBearer, unauthorized, json, corsPreflight, sha256hex } from "./oauth.js";
-import { UI_URI, UI_MIME, UI_CSP, MODULOS, buildUiHtml, uiResource } from "./app-ui.js";
+import { UI_URI, MAPA_URI, UI_MIME, UI_CSP, MODULOS, DESTINOS, buildUiHtml, uiResource, mapaResource } from "./app-ui.js";
 import { presentar, VISTA } from "./formato.js";
 import { REPORTE_URI, REPORTE_CSP, reporteHtml } from "./reporte-ui.js";
 
@@ -182,10 +182,13 @@ const TOOLS = [
     name: "abrir_galiart",
     title: "Abrir Galiart",
     description:
-      "Abre la INTERFAZ VISUAL de Galiart dentro del chat. Úsala SOLO cuando el usuario pida explícitamente abrir, mostrar o ver el sistema, la pantalla, la interfaz o un módulo (por ejemplo \"abre Galiart\", \"muéstrame la pantalla de reportes\"). NUNCA la uses para resúmenes, preguntas, cifras o estados: esa interfaz muestra datos de demostración, no los despachos registrados. Para resúmenes usa resumen_general; para urgencias, resumen_hoy.",
+      "Abre la INTERFAZ VISUAL de Galiart. Úsala SOLO cuando el usuario pida explícitamente abrir, mostrar o ver el sistema, la pantalla, la interfaz o un módulo. El parámetro abrir_en decide dónde: chat (dentro de la conversación, por defecto), pantalla_completa (vista grande dentro de Claude), panel_claude (el navegador integrado de Claude, en el panel lateral derecho) o navegador (el navegador del equipo). Si el usuario no dice dónde, pregúntale con esas opciones antes de llamarla. NUNCA la uses para resúmenes, preguntas, cifras o estados: la interfaz muestra datos de demostración. Para resúmenes usa resumen_general; para urgencias, resumen_hoy.",
     inputSchema: {
       type: "object",
-      properties: { modulo: { type: "string", enum: MODULOS, default: "hoy", description: "Sección que se abre primero" } },
+      properties: {
+        modulo: { type: "string", enum: MODULOS, default: "hoy", description: "Sección que se abre primero" },
+        abrir_en: { type: "string", enum: DESTINOS, default: "chat", description: "chat: dentro de la conversación · pantalla_completa: vista grande dentro de Claude · panel_claude: navegador integrado de Claude en el panel derecho · navegador: navegador del equipo" },
+      },
       additionalProperties: false,
     },
     annotations: { readOnlyHint: true },
@@ -195,14 +198,14 @@ const TOOLS = [
     name: "ver_seguimiento_3d",
     title: "Ver seguimiento 3D",
     description:
-      "Abre el MAPA 3D del recorrido de un despacho dentro del chat. Úsala SOLO cuando el usuario pida explícitamente ver el mapa, el 3D o el recorrido de forma visual. NUNCA la uses para preguntar en qué paso va un despacho o cuánto cuesta: para eso usa leer_despacho. El mapa muestra el recorrido de referencia; los datos reales del despacho van en una franja arriba.",
+      "Muestra SOLO el mapa 3D del recorrido de un despacho (barco, puerto, depósito, aforo, camión y devolución del vacío), sin el resto del sistema. Úsala SOLO cuando el usuario pida explícitamente ver el mapa, el 3D o el recorrido de forma visual. NUNCA la uses para preguntar en qué paso va un despacho o cuánto cuesta: para eso usa leer_despacho. El mapa muestra el recorrido de referencia; los datos reales del despacho van en una franja arriba.",
     inputSchema: {
       type: "object",
       properties: { despacho: { type: "string", description: "Código del despacho. Si se omite, muestra el primero de la demostración." } },
       additionalProperties: false,
     },
     annotations: { readOnlyHint: true },
-    _meta: { ui: { resourceUri: UI_URI }, "ui/resourceUri": UI_URI },
+    _meta: { ui: { resourceUri: MAPA_URI }, "ui/resourceUri": MAPA_URI },
   },
 ];
 
@@ -326,8 +329,15 @@ const HANDLERS = {
 
   async abrir_galiart(env, a, ctx) {
     const modulo = MODULOS.includes(a.modulo) ? a.modulo : "hoy";
+    const destino = DESTINOS.includes(a.abrir_en) ? a.abrir_en : "chat";
     const url = `${ctx.origin}/#${modulo}`;
-    return { modulo, url, titulo: "Galiart · " + modulo, mensaje: `Galiart abierto en el módulo ${modulo}. También se puede abrir en el navegador: ${url}` };
+    const mensajes = {
+      chat: `Galiart abierto dentro del chat en el módulo ${modulo}.`,
+      pantalla_completa: `Galiart abierto en pantalla completa en el módulo ${modulo}.`,
+      panel_claude: `Abre ahora esta dirección en tu navegador integrado (el panel lateral derecho de Claude) con tu herramienta de navegación: ${url} . Si no tienes navegador integrado en esta sesión, dile al usuario que use la opción navegador o abra el enlace.`,
+      navegador: `Se pidió abrir Galiart en el navegador del equipo: ${url} . Si Claude muestra un aviso de enlace externo, el usuario debe confirmarlo.`,
+    };
+    return { modulo, destino, url, titulo: "Galiart · " + modulo, mensaje: mensajes[destino] };
   },
 
   async ver_seguimiento_3d(env, a, ctx) {
@@ -467,14 +477,18 @@ async function handleRpc(env, msg, origin) {
       }
     }
     case "resources/list":
-      return rpcResult(msg.id, { resources: [uiResource(origin), { uri: REPORTE_URI, name: "Galiart reporte", title: "Galiart · tarjeta de resultados", description: "Tarjeta con gráficas de los resultados de las herramientas de texto", mimeType: UI_MIME, _meta: { ui: { csp: REPORTE_CSP, prefersBorder: true } } }] });
+      return rpcResult(msg.id, { resources: [uiResource(origin), mapaResource(), { uri: REPORTE_URI, name: "Galiart reporte", title: "Galiart · tarjeta de resultados", description: "Tarjeta con gráficas de los resultados de las herramientas de texto", mimeType: UI_MIME, _meta: { ui: { csp: REPORTE_CSP, prefersBorder: true } } }] });
     case "resources/templates/list":
       return rpcResult(msg.id, { resourceTemplates: [] });
     case "resources/read": {
       if (params.uri === REPORTE_URI)
         return rpcResult(msg.id, { contents: [{ uri: REPORTE_URI, mimeType: UI_MIME, text: reporteHtml(), _meta: { ui: { csp: REPORTE_CSP, prefersBorder: true } } }] });
+      if (params.uri === MAPA_URI) {
+        const text = await buildUiHtml(env, origin, "mapa");
+        return rpcResult(msg.id, { contents: [{ uri: MAPA_URI, mimeType: UI_MIME, text, _meta: { ui: { csp: UI_CSP, prefersBorder: true } } }] });
+      }
       if (params.uri !== UI_URI) return rpcError(msg.id, -32002, `Recurso no encontrado: ${params.uri}`);
-      const text = await buildUiHtml(env, origin);
+      const text = await buildUiHtml(env, origin, "sistema");
       return rpcResult(msg.id, { contents: [{ uri: UI_URI, mimeType: UI_MIME, text, _meta: { ui: { csp: UI_CSP, prefersBorder: true } } }] });
     }
     case "prompts/list":

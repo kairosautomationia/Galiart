@@ -109,7 +109,7 @@ function md_lista(l, titulo) {
 // Devuelve { vista, texto, datos } para la respuesta de una herramienta.
 export function presentar(nombre, data) {
   const vista = VISTA[nombre];
-  if (!vista) return { texto: JSON.stringify(data, null, 2), datos: data };
+  if (!vista) return { texto: data && data.mensaje ? data.mensaje : JSON.stringify(data, null, 2), datos: data };
   if (vista === "general") return { texto: md_general(data), datos: { vista, ...data } };
   if (vista === "hoy") return { texto: md_hoy(data), datos: { vista, ...data } };
   if (vista === "lista") {

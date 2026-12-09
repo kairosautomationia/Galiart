@@ -115,7 +115,12 @@ x = await tool("resumen_hoy", {}); assert.deepEqual(x.structuredContent.despacho
 x = await tool("registrar_evento", { despacho_id: "D-001", paso: "devolucion_vacio" }); assert.equal(x.structuredContent.despacho.estado, "cerrado"); ok("devolución cierra el despacho");
 x = await tool("listar_despachos", { estado: "cerrado" }); assert.equal(x.structuredContent.total, 1); ok("listar cerrados");
 x = await tool("abrir_galiart", { modulo: "reportes" }); assert.equal(x.structuredContent.modulo, "reportes"); assert.equal(x.structuredContent.url, O + "/#reportes"); ok("abrir_galiart");
-x = await tool("abrir_galiart", {}); assert.equal(x.structuredContent.modulo, "hoy"); ok("abrir_galiart por defecto");
+x = await tool("abrir_galiart", {}); assert.equal(x.structuredContent.modulo, "hoy"); assert.equal(x.structuredContent.destino, "chat"); ok("abrir_galiart por defecto");
+x = await tool("abrir_galiart", { abrir_en: "panel_claude", modulo: "panel" }); assert.equal(x.structuredContent.destino, "panel_claude"); assert.match(x.content[0].text, /navegador integrado/); assert.match(x.content[0].text, /#panel/); ok("abrir_galiart en el panel de Claude");
+x = await tool("abrir_galiart", { abrir_en: "navegador" }); assert.equal(x.structuredContent.destino, "navegador"); ok("abrir_galiart en el navegador");
+{ const lt = (await rpc("tools/list")).result.tools; assert.equal(lt.find((t) => t.name === "ver_seguimiento_3d")._meta.ui.resourceUri, "ui://galiart/mapa3d"); }
+{ const mr = (await rpc("resources/read", { uri: "ui://galiart/mapa3d" })).result.contents[0]; assert.match(mr.text, /const VISTA="mapa"/); writeFileSync(new URL("./mapa.html", import.meta.url), mr.text); }
+ok("ver_seguimiento_3d usa el recurso de solo mapa");
 x = await tool("ver_seguimiento_3d", {}); assert.equal(x.structuredContent.demo, "D-01"); ok("seguimiento 3D por defecto");
 x = await tool("ver_seguimiento_3d", { despacho: "d-7" }); assert.equal(x.structuredContent.demo, "D-07"); ok("seguimiento 3D demo");
 x = await tool("ver_seguimiento_3d", { despacho: "D-002" }); assert.equal(x.structuredContent.real.id, "D-002"); assert.equal(x.structuredContent.real.paso_actual, "aforo"); ok("seguimiento 3D con despacho real");

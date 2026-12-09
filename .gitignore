@@ -8,3 +8,4 @@ Thumbs.db
 *.log
 test/ui-renderizada.html
 test/reporte.html
+test/mapa.html
