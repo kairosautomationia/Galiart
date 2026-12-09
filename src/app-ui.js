@@ -2,7 +2,7 @@
 // Dos vistas: "sistema" (la app completa) y "mapa" (solo el mapa 3D de seguimiento).
 
 // La versión va en la dirección: al cambiarla, Claude carga la vista nueva en vez de una copia guardada.
-export const UI_VERSION = "v9";
+export const UI_VERSION = "v10";
 export const UI_URI = `ui://galiart/sistema-${UI_VERSION}`;
 export const MAPA_URI = `ui://galiart/mapa3d-${UI_VERSION}`;
 export const UI_MIME = "text/html;profile=mcp-app";
@@ -42,7 +42,7 @@ html.mapa{--mh:440px}
 html.mapa.full{--mh:calc(100vh - 56px)}
 html.mapa #ask{position:absolute;top:12px;left:12px;right:84px;width:auto;max-width:470px;z-index:20}
 #mcpplay{min-width:118px}
-html.real #ov,html.real #fol,html.real #mcpplay,html.real #ask{display:none!important}
+html.real #ov,html.real #mcpplay,html.real #ask{display:none!important}
 html:not(.real) #mcpanim{display:none!important}
 #mcpanim{min-width:118px}
 #mcpdet{position:absolute;top:12px;left:12px;width:min(340px,calc(100% - 96px));background:var(--pan);border:1px solid var(--line);border-radius:12px;box-shadow:0 2px 12px rgba(0,0,0,.2);padding:12px 14px;font-size:14px;z-index:21}
