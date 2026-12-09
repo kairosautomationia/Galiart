@@ -96,10 +96,11 @@ export const corsPreflight = () => new Response(null, { status: 204, headers: CO
 
 export function unauthorized(origin, description = "Se requiere autorización") {
   const meta = `${origin}/.well-known/oauth-protected-resource`;
+  const ascii = description.normalize("NFD").replace(/[^\x20-\x7e]/g, "").replace(/"/g, "'");
   return json(
     { error: "invalid_token", error_description: description },
     401,
-    { "WWW-Authenticate": `Bearer realm="Galiard", resource_metadata="${meta}", error="invalid_token", error_description="${description}"` }
+    { "WWW-Authenticate": `Bearer realm="Galiard", resource_metadata="${meta}", error="invalid_token", error_description="${ascii}"` }
   );
 }
 

@@ -23,7 +23,7 @@ assert.equal(j.issuer, O); assert.deepEqual(j.code_challenge_methods_supported, 
 
 // 2. /mcp sin token -> 401 + WWW-Authenticate con resource_metadata
 r = await call("/mcp", { method: "POST", headers: { "Content-Type": "application/json" }, body: '{"jsonrpc":"2.0","id":1,"method":"initialize"}' });
-assert.equal(r.status, 401); assert.match(r.headers.get("WWW-Authenticate"), /resource_metadata="https:\/\/galiard\.ejemplo\.workers\.dev\/\.well-known\/oauth-protected-resource"/); ok("401 con WWW-Authenticate");
+assert.equal(r.status, 401); assert.match(r.headers.get("WWW-Authenticate"), /resource_metadata="https:\/\/galiard\.ejemplo\.workers\.dev\/\.well-known\/oauth-protected-resource"/); assert.match(r.headers.get("WWW-Authenticate"), /^[\x20-\x7e]+$/); ok("401 con WWW-Authenticate");
 r = await call("/mcp", { method: "POST", headers: { Authorization: "Bearer gla_falso" }, body: "{}" }); assert.equal(r.status, 401); ok("token falso rechazado");
 
 // 3. Registro dinámico
