@@ -1,6 +1,8 @@
 // Galiart · Worker: aplicación, API y servidor MCP (Streamable HTTP, JSON-RPC 2.0)
 import { handleOAuth, verifyBearer, unauthorized, json, corsPreflight, sha256hex } from "./oauth.js";
 import { UI_URI, UI_MIME, UI_CSP, MODULOS, buildUiHtml, uiResource } from "./app-ui.js";
+import { presentar, VISTA } from "./formato.js";
+import { REPORTE_URI, REPORTE_CSP, reporteHtml } from "./reporte-ui.js";
 
 const SERVER_INFO = { name: "galiart", title: "Galiart", version: "1.0.0" };
 const PROTOCOLS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
@@ -9,7 +11,7 @@ const INSTRUCTIONS =
   "Cómo elegir: para un resumen, balance o cómo va la situación usa resumen_general; para lo urgente o qué resolver hoy, resumen_hoy; " +
   "para un despacho concreto, leer_despacho; para listas con filtros, listar_despachos; para buscar un dato suelto, buscar_despachos; " +
   "para crear un despacho o corregir sus datos, guardar_despacho; para anotar que un paso ocurrió, registrar_evento. " +
-  "Responde siempre con texto a partir de esos datos. Usa abrir_galiart o ver_seguimiento_3d solo si el usuario pide explícitamente abrir o ver la interfaz, una pantalla o el mapa 3D; " +
+  "Las herramientas de texto ya devuelven sus resultados con títulos y tablas, y muestran una tarjeta con gráficas; presenta la respuesta de forma profesional y estructurada (título, cifras clave, tabla y una conclusión con la acción recomendada) y, si ayuda, agrega un gráfico con los datos devueltos. Usa abrir_galiart o ver_seguimiento_3d solo si el usuario pide explícitamente abrir o ver la interfaz, una pantalla o el mapa 3D; " +
   "nunca para responder preguntas, porque la interfaz muestra datos de demostración. " +
   "Las fechas van en formato AAAA-MM-DD y los montos en dólares.";
 
@@ -83,6 +85,7 @@ const TOOLS = [
       additionalProperties: false,
     },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+    _meta: { ui: { resourceUri: REPORTE_URI }, "ui/resourceUri": REPORTE_URI },
   },
   {
     name: "registrar_evento",
@@ -101,12 +104,13 @@ const TOOLS = [
       additionalProperties: false,
     },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
+    _meta: { ui: { resourceUri: REPORTE_URI }, "ui/resourceUri": REPORTE_URI },
   },
   {
     name: "listar_despachos",
     title: "Listar despachos",
     description:
-      "Devuelve en texto la lista de despachos con su paso, días libres restantes y costo extra. Filtra por estado, naviera o responsable. Úsala cuando pidan \"qué despachos hay\", \"los de Naviera B\" o \"los de Ana\". No abre ninguna pantalla.",
+      "Devuelve en texto la lista de despachos con su paso, días libres restantes y costo extra. Filtra por estado, naviera o responsable. Úsala cuando pidan \"qué despachos hay\", \"los de Naviera B\" o \"los de Ana\". Muestra una tarjeta visual con los datos reales; no abre la interfaz del sistema.",
     inputSchema: {
       type: "object",
       properties: {
@@ -118,12 +122,13 @@ const TOOLS = [
       additionalProperties: false,
     },
     annotations: { readOnlyHint: true },
+    _meta: { ui: { resourceUri: REPORTE_URI }, "ui/resourceUri": REPORTE_URI },
   },
   {
     name: "buscar_despachos",
     title: "Buscar despachos",
     description:
-      "Busca una palabra o frase dentro de los despachos (código, importador, mercancía, naviera, responsable, notas y notas de los eventos). Úsala cuando el usuario recuerde un dato suelto, por ejemplo \"el del certificado de origen\". No abre ninguna pantalla.",
+      "Busca una palabra o frase dentro de los despachos (código, importador, mercancía, naviera, responsable, notas y notas de los eventos). Úsala cuando el usuario recuerde un dato suelto, por ejemplo \"el del certificado de origen\". Muestra una tarjeta visual con los datos reales; no abre la interfaz del sistema.",
     inputSchema: {
       type: "object",
       properties: { texto: { type: "string", minLength: 1 }, limite: { type: "integer", minimum: 1, maximum: 100, default: 20 } },
@@ -131,12 +136,13 @@ const TOOLS = [
       additionalProperties: false,
     },
     annotations: { readOnlyHint: true },
+    _meta: { ui: { resourceUri: REPORTE_URI }, "ui/resourceUri": REPORTE_URI },
   },
   {
     name: "leer_despacho",
     title: "Leer despacho",
     description:
-      "Devuelve en texto el detalle de UN despacho: datos, historial de pasos con fechas, días transcurridos, días libres restantes y costo extra. Úsala cuando pregunten cómo va un despacho concreto. No abre ninguna pantalla.",
+      "Devuelve en texto el detalle de UN despacho: datos, historial de pasos con fechas, días transcurridos, días libres restantes y costo extra. Úsala cuando pregunten cómo va un despacho concreto. Muestra una tarjeta visual con los datos reales; no abre la interfaz del sistema.",
     inputSchema: {
       type: "object",
       properties: { id: { type: "string" } },
@@ -144,30 +150,33 @@ const TOOLS = [
       additionalProperties: false,
     },
     annotations: { readOnlyHint: true },
+    _meta: { ui: { resourceUri: REPORTE_URI }, "ui/resourceUri": REPORTE_URI },
   },
   {
     name: "resumen_general",
     title: "Resumen general",
     description:
-      "Devuelve en texto el panorama completo de los despachos registrados: cuántos activos y cerrados, cuántos excedidos o por vencer, costo extra acumulado, y el reparto por paso, naviera y responsable. Úsala cuando pidan un resumen, cómo va la situación, un reporte, un balance o cifras generales. Es la herramienta por defecto para cualquier resumen. No abre ninguna pantalla.",
+      "Devuelve en texto el panorama completo de los despachos registrados: cuántos activos y cerrados, cuántos excedidos o por vencer, costo extra acumulado, y el reparto por paso, naviera y responsable. Úsala cuando pidan un resumen, cómo va la situación, un reporte, un balance o cifras generales. Es la herramienta por defecto para cualquier resumen. Muestra una tarjeta visual con los datos reales; no abre la interfaz del sistema.",
     inputSchema: {
       type: "object",
       properties: { umbral_dias: { type: "integer", minimum: 0, maximum: 30, default: 2, description: "Cuenta como por vencer si quedan estos días libres o menos" } },
       additionalProperties: false,
     },
     annotations: { readOnlyHint: true },
+    _meta: { ui: { resourceUri: REPORTE_URI }, "ui/resourceUri": REPORTE_URI },
   },
   {
     name: "resumen_hoy",
     title: "Qué resolver hoy",
     description:
-      "Devuelve en texto las alertas del día: los despachos activos que ya se pasaron de los días libres o están por pasarse, ordenados por dinero en riesgo, con responsable. Úsala para \"qué tengo que resolver hoy\", \"qué está en riesgo\" o \"qué urge\". No abre ninguna pantalla.",
+      "Devuelve en texto las alertas del día: los despachos activos que ya se pasaron de los días libres o están por pasarse, ordenados por dinero en riesgo, con responsable. Úsala para \"qué tengo que resolver hoy\", \"qué está en riesgo\" o \"qué urge\". Muestra una tarjeta visual con los datos reales; no abre la interfaz del sistema.",
     inputSchema: {
       type: "object",
       properties: { umbral_dias: { type: "integer", minimum: 0, maximum: 30, default: 2, description: "Avisar si quedan estos días libres o menos" } },
       additionalProperties: false,
     },
     annotations: { readOnlyHint: true },
+    _meta: { ui: { resourceUri: REPORTE_URI }, "ui/resourceUri": REPORTE_URI },
   },
   {
     name: "abrir_galiart",
@@ -449,7 +458,8 @@ async function handleRpc(env, msg, origin) {
       if (!h) return rpcError(msg.id, -32602, `Herramienta desconocida: ${params.name}`);
       try {
         const data = await h(env, params.arguments || {}, ctx);
-        return rpcResult(msg.id, { content: [{ type: "text", text: JSON.stringify(data, null, 2) }], structuredContent: data, isError: false });
+        const { texto, datos } = presentar(params.name, data);
+        return rpcResult(msg.id, { content: [{ type: "text", text: texto }], structuredContent: datos, isError: false });
       } catch (e) {
         const text = e instanceof ToolError ? e.message : "Error interno de Galiart";
         if (!(e instanceof ToolError)) console.error(e);
@@ -457,10 +467,12 @@ async function handleRpc(env, msg, origin) {
       }
     }
     case "resources/list":
-      return rpcResult(msg.id, { resources: [uiResource(origin)] });
+      return rpcResult(msg.id, { resources: [uiResource(origin), { uri: REPORTE_URI, name: "Galiart reporte", title: "Galiart · tarjeta de resultados", description: "Tarjeta con gráficas de los resultados de las herramientas de texto", mimeType: UI_MIME, _meta: { ui: { csp: REPORTE_CSP, prefersBorder: true } } }] });
     case "resources/templates/list":
       return rpcResult(msg.id, { resourceTemplates: [] });
     case "resources/read": {
+      if (params.uri === REPORTE_URI)
+        return rpcResult(msg.id, { contents: [{ uri: REPORTE_URI, mimeType: UI_MIME, text: reporteHtml(), _meta: { ui: { csp: REPORTE_CSP, prefersBorder: true } } }] });
       if (params.uri !== UI_URI) return rpcError(msg.id, -32002, `Recurso no encontrado: ${params.uri}`);
       const text = await buildUiHtml(env, origin);
       return rpcResult(msg.id, { contents: [{ uri: UI_URI, mimeType: UI_MIME, text, _meta: { ui: { csp: UI_CSP, prefersBorder: true } } }] });

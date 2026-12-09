@@ -7,3 +7,4 @@ node_modules/
 Thumbs.db
 *.log
 test/ui-renderizada.html
+test/reporte.html

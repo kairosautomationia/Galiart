@@ -84,12 +84,15 @@ j = await rpc("tools/list"); const names = j.result.tools.map((x) => x.name);
 assert.deepEqual(names, ["guardar_despacho", "registrar_evento", "listar_despachos", "buscar_despachos", "leer_despacho", "resumen_general", "resumen_hoy", "abrir_galiart", "ver_seguimiento_3d"]); ok("tools/list");
 const tAbrir = j.result.tools.find((x) => x.name === "abrir_galiart");
 assert.equal(tAbrir._meta.ui.resourceUri, "ui://galiart/sistema"); assert.equal(tAbrir._meta["ui/resourceUri"], "ui://galiart/sistema"); ok("herramienta enlazada a la interfaz");
+for (const n of ["guardar_despacho", "registrar_evento", "listar_despachos", "buscar_despachos", "leer_despacho", "resumen_general", "resumen_hoy"]) assert.equal(j.result.tools.find((x) => x.name === n)._meta.ui.resourceUri, "ui://galiart/reporte");
+ok("herramientas de texto enlazadas a la tarjeta");
 assert.ok(ini_caps.resources); ok("capacidad resources");
 j = await rpc("resources/list"); assert.equal(j.result.resources[0].uri, "ui://galiart/sistema"); assert.equal(j.result.resources[0].mimeType, "text/html;profile=mcp-app"); ok("resources/list");
 j = await rpc("resources/read", { uri: "ui://galiart/sistema" }); const rc = j.result.contents[0];
 assert.equal(rc.mimeType, "text/html;profile=mcp-app"); assert.match(rc.text, /window\.__galiart=/); assert.match(rc.text, /id="mcp-ui"/); assert.match(rc.text, /app\.connect\(\)/);
 assert.ok(rc._meta.ui.csp.resourceDomains.includes("https://unpkg.com")); assert.ok(rc.text.length < 150000); ok("resources/read devuelve la app con el puente");
 require_html = rc.text;
+j = await rpc("resources/read", { uri: "ui://galiart/reporte" }); assert.equal(j.result.contents[0].mimeType, "text/html;profile=mcp-app"); assert.match(j.result.contents[0].text, /app\.connect\(\)/); writeFileSync(new URL("./reporte.html", import.meta.url), j.result.contents[0].text); ok("recurso de la tarjeta");
 j = await rpc("resources/read", { uri: "ui://otro" }); assert.ok(j.error); ok("recurso inexistente");
 
 const d = (n) => new Date(realNow() - 5 * 3600e3 - n * 86400e3).toISOString().slice(0, 10);
@@ -104,9 +107,9 @@ x = await tool("registrar_evento", { despacho_id: "D-002", paso: "aforo", nota: 
 x = await tool("listar_despachos", {}); assert.equal(x.structuredContent.total, 3); ok("listar");
 x = await tool("buscar_despachos", { texto: "certificado" }); assert.deepEqual(x.structuredContent.despachos.map((v) => v.id), ["D-002"]); ok("buscar en notas");
 x = await tool("buscar_despachos", { texto: "programado" }); assert.deepEqual(x.structuredContent.despachos.map((v) => v.id), ["D-002"]); ok("buscar en eventos");
-x = await tool("leer_despacho", { id: "D-002" }); assert.equal(x.structuredContent.eventos.length, 1); assert.equal(x.structuredContent.dias_libres_restantes, 2); ok("leer");
+x = await tool("leer_despacho", { id: "D-002" }); assert.equal(x.structuredContent.vista, "despacho"); assert.equal(x.structuredContent.despacho.eventos.length, 1); assert.equal(x.structuredContent.despacho.dias_libres_restantes, 2); assert.match(x.content[0].text, /## Despacho D-002/); assert.match(x.content[0].text, /\| Paso actual \| Aforo \|/); ok("leer");
 x = await tool("leer_despacho", { id: "NO" }); assert.equal(x.isError, true); ok("leer inexistente");
-x = await tool("resumen_general", {}); { const g = x.structuredContent; assert.equal(g.total, 3); assert.equal(g.activos, 3); assert.equal(g.excedidos, 1); assert.equal(g.por_vencer, 1); assert.equal(g.costo_extra_activos, 480); assert.equal(g.mas_costosos[0].id, "D-001"); assert.equal(g.activos_por_naviera["Naviera A"].cantidad, 1); } ok("resumen_general");
+x = await tool("resumen_general", {}); { const g = x.structuredContent; assert.equal(g.total, 3); assert.equal(g.activos, 3); assert.equal(g.excedidos, 1); assert.equal(g.por_vencer, 1); assert.equal(g.costo_extra_activos, 480); assert.equal(g.mas_costosos[0].id, "D-001"); assert.equal(g.activos_por_naviera["Naviera A"].cantidad, 1); } assert.equal(x.structuredContent.vista, "general"); assert.match(x.content[0].text, /## Resumen general/); assert.match(x.content[0].text, /Costo extra en despachos activos \| \$480/); ok("resumen_general");
 x = await tool("guardar_despacho", { id: "D-001", paso_actual: "aforo" }); assert.equal(x.isError, false); assert.notEqual(x.structuredContent.despacho.paso_actual, "aforo"); ok("guardar no mueve el paso");
 x = await tool("resumen_hoy", {}); assert.deepEqual(x.structuredContent.despachos.map((v) => v.id), ["D-001", "D-002"]); assert.equal(x.structuredContent.costo_extra_total, 480); ok("resumen_hoy");
 x = await tool("registrar_evento", { despacho_id: "D-001", paso: "devolucion_vacio" }); assert.equal(x.structuredContent.despacho.estado, "cerrado"); ok("devolución cierra el despacho");
