@@ -75,7 +75,7 @@ const AT = t2.access_token; let id = 0;
 const rpc = async (method, params) => { const res = await call("/mcp", { method: "POST", headers: { Authorization: "Bearer " + AT, "Content-Type": "application/json", Accept: "application/json, text/event-stream" }, body: JSON.stringify({ jsonrpc: "2.0", id: ++id, method, params }) }); assert.equal(res.status, 200); return res.json(); };
 const tool = async (name, args) => { const x = await rpc("tools/call", { name, arguments: args }); return x.result; };
 j = await rpc("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "test", version: "1" } });
-assert.deepEqual(j.result.serverInfo, { name: "galiart", title: "Galiart", version: "1.0.0" }); assert.equal(j.result.protocolVersion, "2025-06-18");
+assert.equal(j.result.serverInfo.name, "galiart"); assert.equal(j.result.serverInfo.title, "Galiart"); assert.equal(j.result.serverInfo.icons[0].src, O + "/icon-512.png"); assert.equal(j.result.protocolVersion, "2025-06-18");
 assert.doesNotMatch(j.result.instructions, /Galiard/); ok("initialize");
 r = await call("/mcp", { method: "POST", headers: { Authorization: "Bearer " + AT }, body: '{"jsonrpc":"2.0","method":"notifications/initialized"}' }); assert.equal(r.status, 202); ok("notificación 202");
 j = await rpc("tools/list"); const names = j.result.tools.map((x) => x.name);

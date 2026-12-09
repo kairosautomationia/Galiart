@@ -2,7 +2,7 @@
 import { handleOAuth, verifyBearer, unauthorized, json, corsPreflight, sha256hex } from "./oauth.js";
 
 const SERVER_INFO = { name: "galiart", title: "Galiart", version: "1.0.0" };
-const PROTOCOLS = ["2025-06-18", "2025-03-26", "2024-11-05"];
+const PROTOCOLS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 const INSTRUCTIONS =
   "Galiart registra y sigue despachos de importación de una agencia de aduanas en Ecuador. " +
   "Usa guardar_despacho para crear o actualizar un despacho, registrar_evento para anotar el avance de un paso, " +
@@ -306,7 +306,7 @@ const HANDLERS = {
 const rpcResult = (id, result) => ({ jsonrpc: "2.0", id, result });
 const rpcError = (id, code, message) => ({ jsonrpc: "2.0", id: id ?? null, error: { code, message } });
 
-async function handleRpc(env, msg) {
+async function handleRpc(env, msg, origin) {
   if (!msg || msg.jsonrpc !== "2.0" || typeof msg.method !== "string") return rpcError(msg?.id, -32600, "Solicitud no válida");
   const isNotification = msg.id === undefined || msg.id === null;
   const { method, params = {} } = msg;
@@ -319,7 +319,15 @@ async function handleRpc(env, msg) {
       return rpcResult(msg.id, {
         protocolVersion: v,
         capabilities: { tools: { listChanged: false } },
-        serverInfo: SERVER_INFO,
+        serverInfo: {
+          ...SERVER_INFO,
+          websiteUrl: origin + "/",
+          icons: [
+            { src: origin + "/icon-512.png", mimeType: "image/png", sizes: ["512x512"] },
+            { src: origin + "/icon-192.png", mimeType: "image/png", sizes: ["192x192"] },
+            { src: origin + "/icon.svg", mimeType: "image/svg+xml", sizes: ["any"] },
+          ],
+        },
         instructions: INSTRUCTIONS,
       });
     }
@@ -364,10 +372,10 @@ async function handleMcp(req, env, origin) {
   }
   if (Array.isArray(body)) {
     if (!body.length) return json(rpcError(null, -32600, "Lote vacío"), 400);
-    const out = (await Promise.all(body.map((m) => handleRpc(env, m)))).filter(Boolean);
+    const out = (await Promise.all(body.map((m) => handleRpc(env, m, origin)))).filter(Boolean);
     return out.length ? json(out) : new Response(null, { status: 202 });
   }
-  const out = await handleRpc(env, body);
+  const out = await handleRpc(env, body, origin);
   return out ? json(out) : new Response(null, { status: 202 });
 }
 
