@@ -1,0 +1,10 @@
+{
+  "name": "galiart",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Torre de control de despachos de importación para agencias de aduanas (demostración)",
+  "scripts": {
+    "dev": "npx wrangler dev --port 8788",
+    "deploy": "npx wrangler deploy"
+  }
+}
