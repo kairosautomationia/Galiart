@@ -25,7 +25,7 @@ export const sha256hex = async (text) =>
     .join("");
 const sha256b64u = async (text) => b64u(await crypto.subtle.digest("SHA-256", enc.encode(text)));
 
-function safeEqual(a, b) {
+export function safeEqual(a, b) {
   if (typeof a !== "string" || typeof b !== "string" || a.length !== b.length) return false;
   let r = 0;
   for (let i = 0; i < a.length; i++) r |= a.charCodeAt(i) ^ b.charCodeAt(i);
@@ -157,6 +157,9 @@ async function register(req, env) {
   const uris = Array.isArray(body.redirect_uris) ? body.redirect_uris : [];
   if (!uris.length || uris.length > 10 || !uris.every((u) => typeof u === "string" && validRedirect(u)))
     return oauthError("invalid_redirect_uri", "redirect_uris debe tener direcciones https (o http de localhost)");
+  const recientes = await env.DB.prepare("SELECT COUNT(*) AS n FROM oauth_clients WHERE creado > ?").bind(now() - 3600).first();
+  if (recientes && recientes.n >= 60) return oauthError("temporarily_unavailable", "Demasiados registros; intenta más tarde", 429);
+  await env.DB.prepare("DELETE FROM oauth_clients WHERE creado < ? AND client_id NOT IN (SELECT client_id FROM oauth_tokens WHERE revocado = 0 AND expira > ?)").bind(now() - 7 * 86400, now()).run();
   const clientId = "glc_" + randomToken(18);
   const name = String(body.client_name || "Cliente MCP").slice(0, 120);
   const issued = now();

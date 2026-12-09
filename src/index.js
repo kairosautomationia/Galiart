@@ -1,5 +1,5 @@
 // Galiart · Worker: aplicación, API y servidor MCP (Streamable HTTP, JSON-RPC 2.0)
-import { handleOAuth, verifyBearer, unauthorized, json, corsPreflight, sha256hex } from "./oauth.js";
+import { handleOAuth, verifyBearer, unauthorized, json, corsPreflight, sha256hex, safeEqual } from "./oauth.js";
 import { UI_URI, MAPA_URI, UI_MIME, UI_CSP, MODULOS, DESTINOS, buildUiHtml, uiResource, mapaResource } from "./app-ui.js";
 import { presentar, VISTA, usd, PASO_NOMBRE } from "./formato.js";
 import { REPORTE_URI, REPORTE_CSP, reporteHtml } from "./reporte-ui.js";
@@ -28,6 +28,7 @@ const nowIso = () => new Date().toISOString();
 const hoy = () => new Date(Date.now() - 5 * 3600e3).toISOString().slice(0, 10);
 const isDate = (s) => typeof s === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s) && !isNaN(Date.parse(s + "T00:00:00Z"));
 const dias = (a, b) => Math.floor((Date.parse(b + "T00:00:00Z") - Date.parse(a + "T00:00:00Z")) / 86400000);
+const likeEsc = (t) => String(t).replace(/[\\%_]/g, (c) => "\\" + c);
 const str = (v, max = 500) => (v == null ? null : String(v).trim().slice(0, max) || null);
 
 class ToolError extends Error {}
@@ -53,8 +54,11 @@ async function fechaCierre(env, id) {
   return r ? r.fecha : null;
 }
 
+const SEL = "d.*, (SELECT e.fecha FROM eventos e WHERE e.despacho_id = d.id AND e.paso = 'devolucion_vacio' ORDER BY e.fecha DESC LIMIT 1) AS fecha_cierre";
+
 async function conCosto(env, d) {
-  const fin = d.estado === "cerrado" ? (await fechaCierre(env, d.id)) || d.actualizado.slice(0, 10) : null;
+  const cierre = d.estado === "cerrado" ? (d.fecha_cierre !== undefined ? d.fecha_cierre : await fechaCierre(env, d.id)) : null;
+  const fin = d.estado === "cerrado" ? cierre || String(d.actualizado).slice(0, 10) : null;
   return { ...d, ...costo(d, fin) };
 }
 
@@ -213,7 +217,7 @@ const TOOLS = [
 ];
 
 async function leer(env, id) {
-  const d = await env.DB.prepare("SELECT * FROM despachos WHERE id = ?").bind(id).first();
+  const d = await env.DB.prepare(`SELECT ${SEL} FROM despachos d WHERE d.id = ?`).bind(id).first();
   if (!d) throw new ToolError(`No existe el despacho ${id}`);
   const ev = await env.DB.prepare("SELECT paso, fecha, nota, creado FROM eventos WHERE despacho_id = ? ORDER BY fecha, id").bind(id).all();
   return { ...(await conCosto(env, d)), eventos: ev.results || [] };
@@ -284,7 +288,7 @@ const HANDLERS = {
     const t = nowIso();
     const stmts = [
       env.DB.prepare("INSERT INTO eventos (despacho_id, paso, fecha, nota, creado) VALUES (?, ?, ?, ?, ?)").bind(id, a.paso, fecha, str(a.nota, 2000), t),
-      env.DB.prepare("UPDATE despachos SET paso_actual = ?, actualizado = ? WHERE id = ?").bind(a.paso, t, id),
+      env.DB.prepare("UPDATE despachos SET paso_actual = (SELECT paso FROM eventos WHERE despacho_id = ?1 ORDER BY fecha DESC, id DESC LIMIT 1), actualizado = ?2 WHERE id = ?1").bind(id, t),
     ];
     if (a.paso === "arribo") stmts.push(env.DB.prepare("UPDATE despachos SET fecha_arribo = ? WHERE id = ? AND fecha_arribo IS NULL").bind(fecha, id));
     if (a.paso === "devolucion_vacio") stmts.push(env.DB.prepare("UPDATE despachos SET estado = 'cerrado' WHERE id = ?").bind(id));
@@ -296,12 +300,12 @@ const HANDLERS = {
     const where = [];
     const bind = [];
     const estado = a.estado || "activo";
-    if (estado !== "todos") (where.push("estado = ?"), bind.push(estado));
-    if (a.naviera) (where.push("naviera LIKE ?"), bind.push(`%${a.naviera}%`));
-    if (a.responsable) (where.push("responsable LIKE ?"), bind.push(`%${a.responsable}%`));
+    if (estado !== "todos") (where.push("d.estado = ?"), bind.push(estado));
+    if (a.naviera) (where.push("d.naviera LIKE ? ESCAPE '\\'"), bind.push(`%${likeEsc(a.naviera)}%`));
+    if (a.responsable) (where.push("d.responsable LIKE ? ESCAPE '\\'"), bind.push(`%${likeEsc(a.responsable)}%`));
     const lim = Math.min(200, Math.max(1, Number(a.limite) || 50));
     const r = await env.DB.prepare(
-      `SELECT * FROM despachos ${where.length ? "WHERE " + where.join(" AND ") : ""} ORDER BY actualizado DESC LIMIT ?`
+      `SELECT ${SEL} FROM despachos d ${where.length ? "WHERE " + where.join(" AND ") : ""} ORDER BY d.actualizado DESC LIMIT ?`
     )
       .bind(...bind, lim)
       .all();
@@ -312,12 +316,13 @@ const HANDLERS = {
   async buscar_despachos(env, a) {
     const q = str(a.texto, 200);
     if (!q) throw new ToolError("Falta texto");
-    const like = `%${q}%`;
+    const like = `%${likeEsc(q)}%`;
     const lim = Math.min(100, Math.max(1, Number(a.limite) || 20));
     const r = await env.DB.prepare(
-      `SELECT DISTINCT d.* FROM despachos d LEFT JOIN eventos e ON e.despacho_id = d.id
-       WHERE d.id LIKE ?1 OR d.importador LIKE ?1 OR d.mercancia LIKE ?1 OR d.naviera LIKE ?1
-          OR d.responsable LIKE ?1 OR d.notas LIKE ?1 OR e.nota LIKE ?1
+      `SELECT ${SEL} FROM despachos d
+       WHERE d.id LIKE ?1 ESCAPE '\\' OR d.importador LIKE ?1 ESCAPE '\\' OR d.mercancia LIKE ?1 ESCAPE '\\' OR d.naviera LIKE ?1 ESCAPE '\\'
+          OR d.responsable LIKE ?1 ESCAPE '\\' OR d.notas LIKE ?1 ESCAPE '\\'
+          OR EXISTS (SELECT 1 FROM eventos e WHERE e.despacho_id = d.id AND e.nota LIKE ?1 ESCAPE '\\')
        ORDER BY d.actualizado DESC LIMIT ?2`
     )
       .bind(like, lim)
@@ -357,7 +362,7 @@ const HANDLERS = {
     }
     // Operación real: todos los despachos activos de la base, ubicados según su paso
     const rs = await env.DB.prepare(
-      `SELECT d.*, (SELECT nota FROM eventos e WHERE e.despacho_id = d.id AND e.nota IS NOT NULL ORDER BY e.fecha DESC, e.id DESC LIMIT 1) AS ultima_nota,
+      `SELECT ${SEL}, (SELECT nota FROM eventos e WHERE e.despacho_id = d.id AND e.nota IS NOT NULL ORDER BY e.fecha DESC, e.id DESC LIMIT 1) AS ultima_nota,
               (SELECT fecha FROM eventos e WHERE e.despacho_id = d.id ORDER BY e.fecha DESC, e.id DESC LIMIT 1) AS ultima_fecha
        FROM despachos d WHERE d.estado = 'activo' ORDER BY d.actualizado DESC LIMIT 200`
     ).all();
@@ -366,7 +371,7 @@ const HANDLERS = {
       const d = await env.DB.prepare("SELECT id, estado FROM despachos WHERE id = ?").bind(code).first();
       if (!d) throw new ToolError(`No existe el despacho ${code}. Usa listar_despachos o pide la demostración.`);
       if (d.estado !== "activo") {
-        const full = await conCosto(env, await env.DB.prepare("SELECT * FROM despachos WHERE id = ?").bind(code).first());
+        const full = await conCosto(env, await env.DB.prepare(`SELECT ${SEL} FROM despachos d WHERE d.id = ?`).bind(code).first());
         activos = [full, ...activos];
       }
     }
@@ -398,7 +403,7 @@ const HANDLERS = {
 
   async resumen_general(env, a) {
     const umbral = Number.isInteger(a.umbral_dias) ? a.umbral_dias : 2;
-    const r = await env.DB.prepare("SELECT * FROM despachos").all();
+    const r = await env.DB.prepare(`SELECT ${SEL} FROM despachos d`).all();
     const todos = await Promise.all((r.results || []).map((d) => conCosto(env, d)));
     const activos = todos.filter((d) => d.estado === "activo");
     const cerrados = todos.filter((d) => d.estado === "cerrado");
@@ -472,7 +477,8 @@ async function handleRpc(env, msg, origin) {
   const ctx = { origin };
   if (!msg || msg.jsonrpc !== "2.0" || typeof msg.method !== "string") return rpcError(msg?.id, -32600, "Solicitud no válida");
   const isNotification = msg.id === undefined || msg.id === null;
-  const { method, params = {} } = msg;
+  const method = msg.method;
+  const params = msg.params && typeof msg.params === "object" ? msg.params : {};
 
   if (isNotification) return null; // notifications/initialized, cancelled, etc.
 
@@ -562,7 +568,7 @@ async function apiAuth(req, env) {
   const m = (req.headers.get("Authorization") || "").match(/^Bearer\s+(.+)$/i);
   if (!m) return false;
   const row = await env.DB.prepare("SELECT valor FROM config WHERE clave = 'access_key_sha256'").first();
-  return !!row && (await sha256hex(m[1].trim())) === row.valor;
+  return !!row && safeEqual(await sha256hex(m[1].trim()), row.valor);
 }
 
 async function handleApi(req, env, url) {

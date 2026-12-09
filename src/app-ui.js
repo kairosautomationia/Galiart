@@ -2,7 +2,7 @@
 // Dos vistas: "sistema" (la app completa) y "mapa" (solo el mapa 3D de seguimiento).
 
 // La versión va en la dirección: al cambiarla, Claude carga la vista nueva en vez de una copia guardada.
-export const UI_VERSION = "v5";
+export const UI_VERSION = "v6";
 export const UI_URI = `ui://galiart/sistema-${UI_VERSION}`;
 export const MAPA_URI = `ui://galiart/mapa3d-${UI_VERSION}`;
 export const UI_MIME = "text/html;profile=mcp-app";
@@ -93,7 +93,7 @@ function compacto(on,titulo){root.classList.toggle("compacto",on);card.hidden=!o
 async function apply(sc){
   if(!sc)return;const g=await ready();
   if(sc.modo==="real"){
-    window.__RM=true;root.classList.add("real");REAL=sc.despachos||[];selR=sc.foco?REAL.find(d=>d.id===sc.foco)||null:null;
+    window.__RM=true;root.classList.add("real");if(g.run)g.run(false);REAL=sc.despachos||[];selR=sc.foco?REAL.find(d=>d.id===sc.foco)||null:null;
     g.nav("seguimiento");g.map.center(640,380,1.45);
     $("mcpmsg").textContent=resumenReal(REAL);real.hidden=true;detalle(selR);g.map.redraw();relayout();return;
   }
@@ -105,7 +105,7 @@ async function apply(sc){
   $("mcpmsg").textContent=sc.titulo||(VISTA==="mapa"?"Seguimiento 3D":"Galiart");
   const r=sc.real;
   if(r){const d=r.dias_libres_restantes;const estado=d==null?"sin fecha de arribo":d<0?("excedido "+(-d)+" día(s), costo "+fmt(r.costo_extra)):("quedan "+d+" día(s) libres");
-    real.innerHTML="<b>"+r.id+"</b> · "+(r.importador||"")+" · paso actual: <b>"+(r.paso_actual||"sin registrar")+"</b> · "+estado;real.hidden=false}
+    real.innerHTML="<b>"+esc(r.id)+"</b> · "+esc(r.importador||"")+" · paso actual: <b>"+esc(r.paso_actual||"sin registrar")+"</b> · "+esc(estado);real.hidden=false}
   else real.hidden=true;
   const dest=sc.destino||"chat";
   if(dest==="navegador"||dest==="panel_claude"){
@@ -163,6 +163,12 @@ function resumenReal(ds){const ex=ds.filter(d=>d.dias_libres_restantes!=null&&d.
   return "Operación real · "+ds.length+" activo(s)"+(ex?" · "+ex+" excedido(s)":"")+(pv?" · "+pv+" por vencer":"")+(cost?" · "+fmt(cost):"")}
 
 window.__galiartApply=apply;
+// Rendimiento: pausa la simulación cuando la vista no está en pantalla y la retoma al volver
+let pausadoPorVista=false;
+const vis=new IntersectionObserver(es=>{const g=window.__galiart;if(!g||!g.run||window.__RM)return;const v=es.some(e=>e.isIntersecting);
+  if(!v&&g.run()){g.run(false);pausadoPorVista=true}else if(v&&pausadoPorVista){g.run(true);pausadoPorVista=false}});
+ready().then(()=>vis.observe(document.body));
+document.addEventListener("visibilitychange",()=>{const g=window.__galiart;if(!g||!g.run||window.__RM)return;if(document.hidden&&g.run()){g.run(false);pausadoPorVista=true}else if(!document.hidden&&pausadoPorVista){g.run(true);pausadoPorVista=false}});
 try{
   const { App } = await import(${JSON.stringify(SDK_URL)});
   app=new App({name:"Galiart",version:"1.0.0"},{availableDisplayModes:["inline","fullscreen"]});
