@@ -2,7 +2,7 @@
 // Dos vistas: "sistema" (la app completa) y "mapa" (solo el mapa 3D de seguimiento).
 
 // La versión va en la dirección: al cambiarla, Claude carga la vista nueva en vez de una copia guardada.
-export const UI_VERSION = "v8";
+export const UI_VERSION = "v9";
 export const UI_URI = `ui://galiart/sistema-${UI_VERSION}`;
 export const MAPA_URI = `ui://galiart/mapa3d-${UI_VERSION}`;
 export const UI_MIME = "text/html;profile=mcp-app";
@@ -52,6 +52,9 @@ html:not(.real) #mcpanim{display:none!important}
 #mcpdet .r{display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:8px;align-items:center}
 #mcpdet ul{margin:8px 0 0;padding-left:18px}
 #mcprec{min-height:36px;padding:4px 12px;font-size:14px}
+#mcpdet .hist{margin-top:8px}#mcpdet .hist b{font-size:13px}#mcpdet .hist ol{list-style:none;margin:4px 0 0;padding:0;border-left:2px solid var(--line)}
+#mcpdet .hist li{position:relative;padding:1px 0 3px 12px;font-size:13px}#mcpdet .hist li::before{content:"";position:absolute;left:-5px;top:6px;width:8px;height:8px;border-radius:50%;background:var(--ink)}
+#mcpdet .hist li:first-child::before{background:#c40f72}#mcpdet .hist span{color:var(--soft);margin-right:6px;font-variant-numeric:tabular-nums}
 #mcpdx{position:absolute;top:6px;right:6px;min-height:32px;width:32px;padding:0;border:0;background:none;font-size:20px}
 .chipr{border-radius:999px;padding:1px 9px;font-weight:700;font-size:13px;color:#fff}
 .chipr.ok{background:#1e8e3e}.chipr.wa{background:#e37400}.chipr.da{background:#d93025}.chipr.mu{background:#80868b}
@@ -99,8 +102,8 @@ async function apply(sc){
     window.__RM=true;root.classList.add("real");if(g.run)g.run(false);REAL=sc.despachos||[];selR=sc.foco?REAL.find(d=>d.id===sc.foco)||null:null;
     g.nav("seguimiento");g.map.center(640,380,1.45);
     $("mcpmsg").textContent=resumenReal(REAL);real.hidden=true;window.__RMsim=false;window.__RMtag=null;detalle(selR);g.map.redraw();relayout();
-    const ab=$("mcpanim");if(ab)ab.onclick=()=>{if(SIM)finAnim();else animar(selR||masCritico())};
-    if(!CALMO&&REAL.length)setTimeout(()=>animar(selR||masCritico()),600);
+    const ab=$("mcpanim");if(ab)ab.onclick=()=>{if(PAUSA||!SIM)reanudar();else pausar()};botonAnim();
+    if(!CALMO&&REAL.length)setTimeout(()=>{animar(selR||masCritico());if(selR)detalle(selR)},600);
     return;
   }
   if(SIM)finAnim();window.__RM=false;window.__RMsim=false;window.__RMrun=false;window.__RMtag=null;root.classList.remove("real");
@@ -136,13 +139,8 @@ if(VISTA==="mapa"){
 const pend=[];addEventListener("galiart:revisar",ev=>{pend.push(ev.detail);const n=$("mcppend");n.hidden=false;n.textContent=pend.length===1?"1 alerta para revisar en Hoy":pend.length+" alertas para revisar en Hoy";n.title=pend.map(p=>p.code+": "+p.txt).join(" · ");url=ORIGIN+"/#hoy"});
 const LUGAR={documentos:"A",clasificacion:"A",control_previo:"E",manifiesto:"N",dai_transmitida:"S",liquidacion:"S",tributos_pagados:"I",canal_asignado:"S",arribo:"Q",ingreso_deposito:"D",carta_salida:"N",posicionamiento:"F",aforo:"F",observacion:"S",salida_autorizada:"S",turno_retiro:"D",retiro:"T",transporte:"T",entrega:"B",devolucion_vacio:"V"};
 const COLR={ok:"#1e8e3e",wa:"#e37400",da:"#d93025",mu:"#80868b"};
-let REAL=[],hits=[],selR=null,REC=null,lastPN=null;window.__galVis=true;
+let REAL=[],hits=[],selR=null;window.__galVis=true;
 const CALMO=matchMedia("(prefers-reduced-motion: reduce)").matches;
-const lugarXY=(k,PN)=>k==="Q"?[300,400]:PN[k];
-const easeIO=t=>t<.5?2*t*t:1-Math.pow(-2*t+2,2)/2;
-function arco(P,a,b,h){const pts=[];for(let i=0;i<=24;i++){const t=i/24;pts.push(P(a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t,Math.sin(Math.PI*t)*h))}return pts}
-function enArco(P,a,b,h,t){return P(a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t,Math.sin(Math.PI*t)*h)}
-function previo(d){const ruta=d.ruta||[],cur=LUGAR[d.paso_actual]||"A";for(let i=ruta.length-1;i>=0;i--){const k=LUGAR[ruta[i].paso]||"A";if(k!==cur)return k}return null}
 const estadoR=d=>{const r=d.dias_libres_restantes;if(r==null)return["mu","Sin fecha de arribo"];if(r<0)return["da","Excedido "+(-r)+" d"];if(r===0)return["wa","Último día libre"];if(r<=2)return["wa","Quedan "+r+" d"];return["ok","Quedan "+r+" d"]};
 const esc=s=>String(s==null?"":s).replace(/[&<>"]/g,ch=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"})[ch]);
 window.__galiartOverlay=({g,P,PN,c,pill})=>{
@@ -152,16 +150,7 @@ window.__galiartOverlay=({g,P,PN,c,pill})=>{
   for(const k of Object.keys(grupos)){const ds=grupos[k],base=k==="Q"?[300,400]:PN[k];if(!base)continue;const n=ds.length,rad=n>1?24+Math.min(n,10)*3:0;
     ds.forEach((d,i)=>{const a=i/n*Math.PI*2-Math.PI/2;items.push({d,x:base[0]+Math.cos(a)*rad,y:base[1]+Math.sin(a)*rad})})}
   items.forEach(it=>{it.g0=P(it.x,it.y,0);it.p=P(it.x,it.y,48)});items.sort((a,b)=>a.p[1]-b.p[1]);
-  lastPN=PN;const tnow=performance.now()/1000;let animar=false;
-  if(!REC&&!SIM)items.forEach((it,i)=>{const pk=previo(it.d);if(!pk)return;const from=lugarXY(pk,PN);if(!from)return;const to=[it.x,it.y],col=COLR[estadoR(it.d)[0]],pts=arco(P,from,to,70);
-    g.save();g.setLineDash([5,6]);g.lineWidth=2.5;g.strokeStyle=col;g.globalAlpha=.55;g.beginPath();pts.forEach((q,j)=>j?g.lineTo(q[0],q[1]):g.moveTo(q[0],q[1]));g.stroke();g.restore();
-    if(!CALMO){const ph=((tnow*.38+i*.29)%1),q=enArco(P,from,to,70,easeIO(ph));g.beginPath();g.arc(q[0],q[1],5.5,0,7);g.fillStyle=col;g.fill();g.lineWidth=2;g.strokeStyle="#fff";g.stroke();animar=true}});
-  if(REC){const segs=REC.pts.length-1,dur=1.4,el=tnow-REC.t0,si=Math.min(segs-1,Math.floor(el/dur)),f=Math.min(1,(el-si*dur)/dur);
-    g.save();g.lineWidth=3;g.strokeStyle="#c40f72";for(let k=0;k<=si;k++){const a=REC.pts[k],b=REC.pts[k+1];const ps=arco(P,a,b,70);const upto=k<si?24:Math.round(24*easeIO(f));g.beginPath();for(let j=0;j<=upto;j++){const q=ps[j];j?g.lineTo(q[0],q[1]):g.moveTo(q[0],q[1])}g.stroke()}g.restore();
-    REC.pts.forEach((q,k)=>{if(k>si+1)return;const pp=P(q[0],q[1],0);g.beginPath();g.arc(pp[0],pp[1],4,0,7);g.fillStyle="#c40f72";g.fill()});
-    const tok=enArco(P,REC.pts[si],REC.pts[si+1],70,easeIO(f));g.beginPath();g.arc(tok[0],tok[1],8,0,7);g.fillStyle="#c40f72";g.fill();g.lineWidth=3;g.strokeStyle="#fff";g.stroke();
-    const st=REC.steps[Math.min(REC.steps.length-1,f>=1?si+1:si)];$("mcpmsg").textContent="Recorrido "+REC.d.id+" · "+(Math.min(REC.steps.length,(f>=1?si+2:si+1)))+"/"+REC.steps.length+": "+st.nombre+" · "+st.fecha;
-    if(el>segs*dur+1.8){REC=null;$("mcpmsg").textContent=resumenReal(REAL)}animar=true}
+  const tnow=performance.now()/1000;let animar=false;
   for(const it of items){const d=it.d,e=estadoR(d)[0],col=COLR[e],sel=selR&&selR.id===d.id,r=sel?15:12;
     g.lineWidth=2;g.strokeStyle=col;g.beginPath();g.moveTo(it.g0[0],it.g0[1]);g.lineTo(it.p[0],it.p[1]);g.stroke();
     g.beginPath();g.ellipse(it.g0[0],it.g0[1],7,3.5,0,0,7);g.fillStyle=col;g.globalAlpha=.35;g.fill();g.globalAlpha=1;
@@ -177,31 +166,37 @@ window.__galiartOverlay=({g,P,PN,c,pill})=>{
 };
 const PN_NOMBRE={documentos:"Documentos recibidos",clasificacion:"Clasificación",control_previo:"Control previo",manifiesto:"Manifiesto",dai_transmitida:"DAI transmitida",liquidacion:"Liquidación",tributos_pagados:"Tributos pagados",canal_asignado:"Canal asignado",arribo:"Arribo",ingreso_deposito:"Ingreso al depósito",carta_salida:"Carta de salida",posicionamiento:"Posicionamiento",aforo:"Aforo",observacion:"Observación",salida_autorizada:"Salida autorizada",turno_retiro:"Turno de retiro",retiro:"Retiro",transporte:"Transporte",entrega:"Entrega",devolucion_vacio:"Devolución del vacío"};
 const PASO_K={documentos:"a",clasificacion:"b",control_previo:"c",manifiesto:"m",dai_transmitida:"e",liquidacion:"f",tributos_pagados:"g",canal_asignado:"h",arribo:"d",ingreso_deposito:"i",carta_salida:"l",posicionamiento:"j1",aforo:"j",observacion:"j2",salida_autorizada:"k",turno_retiro:"n",retiro:"o",transporte:"p",entrega:"q",devolucion_vacio:"r"};
-let SIM=null,simTimer=null;
-function finAnim(){window.__RMrun=false;const g=window.__galiart;if(simTimer){clearInterval(simTimer);simTimer=null}const sp=$("spd");if(sp)sp.value="1";if(g&&g.sim){g.sim.stop();g.sim.follow(false);g.map.center(640,380,1.45)}const d=SIM&&SIM.d;SIM=null;$("mcpanim").textContent="▶ Animar";$("mcpmsg").textContent=resumenReal(REAL);if(d){selR=d;detalle(d)}if(g)g.map.redraw()}
-function animar(d){const g=window.__galiart;if(!g||!g.sim||!d)return;if(SIM)finAnim();REC=null;
+let SIM=null,simTimer=null,holdT=null,PAUSA=false;
+const critico=(a,b)=>(b.costo_extra||0)-(a.costo_extra||0)||((a.dias_libres_restantes??99)-(b.dias_libres_restantes??99));
+function masCritico(){return REAL.slice().sort(critico)[0]}
+function siguiente(){const cola=REAL.slice().sort(critico);if(!cola.length)return;const k=SIM?cola.findIndex(x=>x.id===SIM.d.id):-1;animar(cola[(k+1)%cola.length])}
+function botonAnim(){const b=$("mcpanim");if(b)b.textContent=PAUSA||!SIM?"▶ Reanudar":"⏸ Pausar"}
+function finAnim(){clearTimeout(holdT);if(simTimer){clearInterval(simTimer);simTimer=null}const g=window.__galiart;const sp=$("spd");if(sp)sp.value="1";
+  if(g&&g.sim){g.sim.stop();g.sim.follow(false)}SIM=null;PAUSA=false;window.__RMrun=false;window.__RMsim=false;window.__RMtag=null;botonAnim()}
+function animar(d){const g=window.__galiart;if(!g||!g.sim||!d)return;clearTimeout(holdT);if(simTimer)clearInterval(simTimer);
   const target=PASO_K[d.paso_actual]||"a",i=(d.canal==="fisico"||target==="j1")?1:(target==="j2"?4:5);
-  window.__RMsim=true;window.__RMrun=true;window.__RMtag=d.id;selR=d;$("mcpdet").hidden=true;g.sim.follow(true);
-  const sp=$("spd");if(sp)sp.value="2";const ti=g.sim.start(i,target);SIM={d,ti};$("mcpanim").textContent="■ Detener";
-  $("mcpmsg").textContent="Recorrido animado de "+d.id+" hasta: "+(d.paso_nombre||"inicio");
-  simTimer=setInterval(()=>{if(!SIM)return;if(g.sim.cur()>=SIM.ti){finAnim()}},200)}
-function masCritico(){const o=REAL.slice().sort((a,b)=>(b.costo_extra||0)-(a.costo_extra||0)||((a.dias_libres_restantes??99)-(b.dias_libres_restantes??99)));return o[0]}
-function recorrido(d){if(!lastPN||!d.ruta||d.ruta.length<2)return;const pts=[],steps=[];
-  for(const e of d.ruta){const k=LUGAR[e.paso]||"A",xy=lugarXY(k,lastPN);if(!xy)continue;const prev=pts[pts.length-1];if(prev&&prev[0]===xy[0]&&prev[1]===xy[1]){steps[steps.length-1]={nombre:PN_NOMBRE[e.paso]||e.paso,fecha:e.fecha};continue}pts.push(xy);steps.push({nombre:PN_NOMBRE[e.paso]||e.paso,fecha:e.fecha})}
-  if(pts.length<2){pts.push(pts[0]);steps.push(steps[0])}
-  REC={d,pts,steps,t0:performance.now()/1000};$("mcpdet").hidden=true;window.__galiart.map.redraw()}
+  window.__RMsim=true;window.__RMrun=true;window.__RMtag=d.id;g.sim.follow(true);
+  const sp=$("spd");if(sp)sp.value="2";const ti=g.sim.start(i,target);SIM={d,ti,llego:false};PAUSA=false;botonAnim();
+  $("mcpmsg").textContent="▶ "+d.id+" · "+(d.importador||"")+" → "+(d.paso_nombre||"inicio");
+  simTimer=setInterval(()=>{if(!SIM||PAUSA||SIM.llego)return;if(g.sim.cur()>=SIM.ti){SIM.llego=true;g.sim.stop();
+    $("mcpmsg").textContent=d.id+" está en "+(d.paso_nombre||"inicio")+" · "+estadoR(d)[1];
+    holdT=setTimeout(()=>{if(!PAUSA)siguiente()},2200)}},200)}
+function pausar(){const g=window.__galiart;PAUSA=true;clearTimeout(holdT);if(g&&g.run)g.run(false);botonAnim()}
+function reanudar(){const g=window.__galiart;PAUSA=false;botonAnim();if(!SIM){animar(masCritico());return}if(SIM.llego)siguiente();else if(g&&g.run)g.run(true)}
 function detalle(d){const box=$("mcpdet");if(!d){box.hidden=true;return}const e=estadoR(d);
   box.innerHTML='<button type="button" id="mcpdx" aria-label="Cerrar">×</button><b>'+esc(d.id)+'</b><div class="s">'+esc([d.importador,d.naviera].filter(Boolean).join(" · "))+'</div>'+
   '<div class="r"><span class="chipr '+e[0]+'">'+esc(e[1])+'</span><span>Paso: <b>'+esc(d.paso_nombre||d.paso_actual||"Sin registrar")+'</b></span></div>'+
   '<div class="r"><span>Costo extra: <b>'+fmt(d.costo_extra)+'</b></span>'+(d.responsable?'<span>Responsable: <b>'+esc(d.responsable)+'</b></span>':'')+'</div>'+
   ((d.incidencias&&d.incidencias.length)?'<ul>'+d.incidencias.map(x=>'<li>'+esc(x)+'</li>').join("")+'</ul>':'')+
   (d.ultima_nota?'<div class="s">Último reporte ('+esc(d.ultima_fecha||"")+'): '+esc(d.ultima_nota)+'</div>':'')+
-  ((d.ruta&&d.ruta.length)?'<div class="r"><button type="button" class="go" id="mcprec">▶ Ver recorrido animado</button></div>':'');
-  box.hidden=false;if($("mcprec"))$("mcprec").onclick=()=>animar(d);$("mcpdx").onclick=()=>{selR=null;box.hidden=true;window.__galiart&&window.__galiart.map.redraw()}}
+  ((d.ruta&&d.ruta.length)?'<div class="hist"><b>Historial</b><ol>'+d.ruta.slice().reverse().slice(0,6).map(x=>'<li><span>'+esc(x.fecha)+'</span>'+esc(PN_NOMBRE[x.paso]||x.paso)+'</li>').join("")+'</ol></div>':'')+
+  '<div class="r"><button type="button" class="go" id="mcprec">▶ Animar este despacho</button></div>';
+  box.hidden=false;$("mcprec").onclick=()=>{box.hidden=true;animar(d)};$("mcpdx").onclick=()=>{selR=null;box.hidden=true;window.__galiart&&window.__galiart.map.redraw()}}
 function resumenReal(ds){const ex=ds.filter(d=>d.dias_libres_restantes!=null&&d.dias_libres_restantes<0).length,pv=ds.filter(d=>d.dias_libres_restantes!=null&&d.dias_libres_restantes>=0&&d.dias_libres_restantes<=2).length,cost=ds.reduce((s,d)=>s+(+d.costo_extra||0),0);
   return "Operación real · "+ds.length+" activo(s)"+(ex?" · "+ex+" excedido(s)":"")+(pv?" · "+pv+" por vencer":"")+(cost?" · "+fmt(cost):"")}
 
 window.__galiartApply=apply;
+window.__galiartHits=()=>hits.map(h=>({x:h.x,y:h.y,id:h.d.id}));
 // Rendimiento: pausa la simulación cuando la vista no está en pantalla y la retoma al volver
 let pausadoPorVista=false;
 const vis=new IntersectionObserver(es=>{const v=es.some(e=>e.isIntersecting);window.__galVis=v;const g=window.__galiart;if(v&&g&&window.__RM)g.map.redraw();if(!g||!g.run||window.__RM)return;
