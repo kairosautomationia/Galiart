@@ -1,7 +1,8 @@
 // Galiart · Tarjeta visual de resultados (MCP App). Dibuja con los datos reales que devuelve cada herramienta.
 import { FASES, PASO_NOMBRE } from "./formato.js";
 
-export const REPORTE_URI = "ui://galiart/reporte";
+import { UI_VERSION } from "./app-ui.js";
+export const REPORTE_URI = `ui://galiart/reporte-${UI_VERSION}`;
 const SDK_URL = "https://unpkg.com/@modelcontextprotocol/ext-apps@1.7.5/dist/src/app-with-deps.js";
 export const REPORTE_CSP = { resourceDomains: ["https://unpkg.com"], connectDomains: [] };
 

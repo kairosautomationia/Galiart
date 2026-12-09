@@ -1,8 +1,10 @@
 // Galiart · Interfaz dentro de Claude (MCP Apps): reutiliza la app web y le agrega el enlace con el host.
 // Dos vistas: "sistema" (la app completa) y "mapa" (solo el mapa 3D de seguimiento).
 
-export const UI_URI = "ui://galiart/sistema";
-export const MAPA_URI = "ui://galiart/mapa3d";
+// La versión va en la dirección: al cambiarla, Claude carga la vista nueva en vez de una copia guardada.
+export const UI_VERSION = "v3";
+export const UI_URI = `ui://galiart/sistema-${UI_VERSION}`;
+export const MAPA_URI = `ui://galiart/mapa3d-${UI_VERSION}`;
 export const UI_MIME = "text/html;profile=mcp-app";
 const SDK_URL = "https://unpkg.com/@modelcontextprotocol/ext-apps@1.7.5/dist/src/app-with-deps.js";
 
@@ -35,6 +37,7 @@ html.mapa #tr{padding:0!important;display:block!important}
 html.mapa #tr>:not(#st){display:none!important}
 html.mapa #st{display:block;margin:0}
 html.mapa #st>:not(:first-child),html.mapa #st>div>.row{display:none!important}
+html.mapa #ask .row{display:flex!important}
 #mcppend{background:var(--hot);color:#fff;border-radius:999px;padding:2px 10px;font-size:13px;font-weight:700;margin-left:8px}
 #mcppend[hidden]{display:none}
 html.mapa #mp{height:var(--mh);border-radius:0;margin:0}
