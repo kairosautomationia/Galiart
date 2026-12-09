@@ -19,7 +19,8 @@ const CANALES = ["automatico", "documental", "fisico"];
 
 // ---------- utilidades ----------
 const nowIso = () => new Date().toISOString();
-const hoy = () => new Date().toISOString().slice(0, 10);
+// Fecha de hoy en Ecuador (America/Guayaquil, UTC-5, sin horario de verano)
+const hoy = () => new Date(Date.now() - 5 * 3600e3).toISOString().slice(0, 10);
 const isDate = (s) => typeof s === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s) && !isNaN(Date.parse(s + "T00:00:00Z"));
 const dias = (a, b) => Math.floor((Date.parse(b + "T00:00:00Z") - Date.parse(a + "T00:00:00Z")) / 86400000);
 const str = (v, max = 500) => (v == null ? null : String(v).trim().slice(0, max) || null);
