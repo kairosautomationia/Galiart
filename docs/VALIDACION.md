@@ -2,7 +2,7 @@
 
 ## Definición en un párrafo
 
-Galiard es un gemelo digital del despacho de importación para agencias de aduanas en Ecuador: une en un solo reloj los días libres de la naviera, el bodegaje y la ventana legal de la DAI, pronostica cuáles despachos van a pasarse y cuánto costaría, y cada mañana entrega la lista de qué resolver hoy, con responsable y dinero evitable.
+Galiart es un gemelo digital del despacho de importación para agencias de aduanas en Ecuador: une en un solo reloj los días libres de la naviera, el bodegaje y la ventana legal de la DAI, pronostica cuáles despachos van a pasarse y cuánto costaría, y cada mañana entrega la lista de qué resolver hoy, con responsable y dinero evitable.
 
 ## Estado
 
@@ -45,7 +45,7 @@ Tres pantallas: Hoy, Despachos y Seguimiento. El resto (3D completo, flujo, repo
 
 Referencias de la lista propia (sin verificar): SENAE Tracking, Alaire Tracing, Adualis, EcuaSIGAD/Editrade, ACO.
 
-Diferenciadores que Galiard intenta cubrir:
+Diferenciadores que Galiart intenta cubrir:
 
 1. Costo en dólares del atraso, por despacho.
 2. Ciclo completo hasta la devolución del contenedor vacío.
@@ -68,4 +68,4 @@ Fuentes usadas hasta ahora:
 
 ## Relación con KAMIRA
 
-Galiard es independiente. Si se presenta a una agencia que también evalúa KAMIRA, aclarar desde el inicio que son proyectos distintos.
+Galiart es independiente. Si se presenta a una agencia que también evalúa KAMIRA, aclarar desde el inicio que son proyectos distintos.

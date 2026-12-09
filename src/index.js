@@ -1,10 +1,10 @@
-// Galiard · Worker: aplicación, API y servidor MCP (Streamable HTTP, JSON-RPC 2.0)
+// Galiart · Worker: aplicación, API y servidor MCP (Streamable HTTP, JSON-RPC 2.0)
 import { handleOAuth, verifyBearer, unauthorized, json, corsPreflight, sha256hex } from "./oauth.js";
 
-const SERVER_INFO = { name: "galiard", title: "Galiard", version: "1.0.0" };
+const SERVER_INFO = { name: "galiart", title: "Galiart", version: "1.0.0" };
 const PROTOCOLS = ["2025-06-18", "2025-03-26", "2024-11-05"];
 const INSTRUCTIONS =
-  "Galiard registra y sigue despachos de importación de una agencia de aduanas en Ecuador. " +
+  "Galiart registra y sigue despachos de importación de una agencia de aduanas en Ecuador. " +
   "Usa guardar_despacho para crear o actualizar un despacho, registrar_evento para anotar el avance de un paso, " +
   "listar_despachos y buscar_despachos para encontrarlos, leer_despacho para ver el detalle con sus eventos y su costo, " +
   "y resumen_hoy para saber qué despachos están por pasarse o ya se pasaron de los días libres y cuánto cuestan. " +
@@ -334,7 +334,7 @@ async function handleRpc(env, msg) {
         const data = await h(env, params.arguments || {});
         return rpcResult(msg.id, { content: [{ type: "text", text: JSON.stringify(data, null, 2) }], structuredContent: data, isError: false });
       } catch (e) {
-        const text = e instanceof ToolError ? e.message : "Error interno de Galiard";
+        const text = e instanceof ToolError ? e.message : "Error interno de Galiart";
         if (!(e instanceof ToolError)) console.error(e);
         return rpcResult(msg.id, { content: [{ type: "text", text }], isError: true });
       }
@@ -383,7 +383,7 @@ async function apiAuth(req, env) {
 async function handleApi(req, env, url) {
   if (req.method === "OPTIONS") return corsPreflight();
   const path = url.pathname.replace(/\/+$/, "");
-  if (path === "/api/salud") return json({ ok: true, servicio: "Galiard", fecha: hoy() });
+  if (path === "/api/salud") return json({ ok: true, servicio: "Galiart", fecha: hoy() });
   if (!(await apiAuth(req, env))) return unauthorized(url.origin, "Usa Authorization: Bearer <clave de acceso>");
 
   try {

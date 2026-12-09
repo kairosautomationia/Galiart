@@ -1,9 +1,9 @@
-// Galiard · OAuth 2.1 (descubrimiento, registro dinámico, /authorize con clave, /token con PKCE S256)
+// Galiart · OAuth 2.1 (descubrimiento, registro dinámico, /authorize con clave, /token con PKCE S256)
 
 const ACCESS_TTL = 3600; // 1 hora
 const REFRESH_TTL = 30 * 24 * 3600; // 30 días
 const CODE_TTL = 600; // 10 minutos
-const SCOPE = "galiard";
+const SCOPE = "galiart";
 
 const enc = new TextEncoder();
 const dec = new TextDecoder();
@@ -45,7 +45,7 @@ async function tokenKey(env) {
   if (keyCache && keyCache.secret === secret) return keyCache.key;
   const base = await crypto.subtle.importKey("raw", enc.encode(secret), "HKDF", false, ["deriveKey"]);
   const key = await crypto.subtle.deriveKey(
-    { name: "HKDF", hash: "SHA-256", salt: enc.encode("galiard-tokens"), info: enc.encode("access-v1") },
+    { name: "HKDF", hash: "SHA-256", salt: enc.encode("galiart-tokens"), info: enc.encode("access-v1") },
     base,
     { name: "AES-GCM", length: 256 },
     false,
@@ -100,7 +100,7 @@ export function unauthorized(origin, description = "Se requiere autorización") 
   return json(
     { error: "invalid_token", error_description: description },
     401,
-    { "WWW-Authenticate": `Bearer realm="Galiard", resource_metadata="${meta}", error="invalid_token", error_description="${ascii}"` }
+    { "WWW-Authenticate": `Bearer realm="Galiart", resource_metadata="${meta}", error="invalid_token", error_description="${ascii}"` }
   );
 }
 
@@ -110,7 +110,7 @@ export const protectedResource = (origin) => ({
   authorization_servers: [origin],
   scopes_supported: [SCOPE],
   bearer_methods_supported: ["header"],
-  resource_name: "Galiard",
+  resource_name: "Galiart",
 });
 
 export const authorizationServer = (origin) => ({
@@ -190,7 +190,7 @@ function authorizePage(p, clientName, error) {
     host = new URL(p.redirect_uri).host;
   } catch {}
   return `<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Autorizar · Galiard</title>
+<title>Autorizar · Galiart</title>
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#fbfbf2,#0d1c24);--ink:light-dark(#13242e,#e8f1ee);--soft:light-dark(#4b5c63,#a5b9bd);--pan:light-dark(#fff,#13242e);--line:light-dark(#c3cabd,#2f4853);--acc:#1f6f78;--bad:light-dark(#c40f72,#ff6db5)}
 *{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif;padding:20px}
@@ -204,8 +204,8 @@ input[type=password]:focus{outline:2px solid var(--acc);outline-offset:1px}
 button.ok{background:var(--acc);border-color:var(--acc);color:#fff}
 </style></head><body><main>
 <div class="top"><svg viewBox="0 0 48 48" aria-hidden="true"><rect width="48" height="48" rx="12" fill="#1f6f78"/><rect x="11" y="12" width="7" height="6" rx="1" fill="#ff6db5"/><rect x="19" y="12" width="7" height="6" rx="1" fill="#fbfbf2"/><rect x="27" y="12" width="7" height="6" rx="1" fill="#f2b84b"/><rect x="15" y="19" width="7" height="6" rx="1" fill="#fbfbf2"/><rect x="23" y="19" width="7" height="6" rx="1" fill="#ff6db5"/><path d="M8 27h32l-4.5 9.5a2 2 0 0 1-1.8 1.1H14.3a2 2 0 0 1-1.8-1.1z" fill="#fbfbf2"/><path d="M6 41c3 0 3-1.6 6-1.6s3 1.6 6 1.6 3-1.6 6-1.6 3 1.6 6 1.6 3-1.6 6-1.6 3 1.6 6 1.6" fill="none" stroke="#a5d8de" stroke-width="2" stroke-linecap="round"/></svg>
-<h1>Galiard quiere acceder a ${esc(clientName)}</h1></div>
-<p>${esc(clientName)} podrá leer, buscar y guardar despachos y eventos en Galiard. Volverás a ${esc(host)}.</p>
+<h1>Galiart quiere acceder a ${esc(clientName)}</h1></div>
+<p>${esc(clientName)} podrá leer, buscar y guardar despachos y eventos en Galiart. Volverás a ${esc(host)}.</p>
 <form method="post" action="/authorize">${hidden}
 <label for="clave">Clave de acceso</label>
 <input id="clave" name="clave" type="password" autocomplete="current-password" required autofocus>

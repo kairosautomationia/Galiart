@@ -1,4 +1,4 @@
-# Galiard
+# Galiart
 
 Despachos de importación para una agencia de aduanas en Ecuador, con **servidor MCP remoto** para usarlo desde Claude como conector personalizado. Corre en Cloudflare Workers con base D1 y OAuth 2.1.
 
@@ -40,7 +40,7 @@ src/oauth.js      OAuth 2.1
 schema.sql        Tablas de D1
 test/             Prueba completa con D1 simulado (node:sqlite)
 public/           Aplicación estática
-wrangler.jsonc    Worker "galiard", base D1 "galiard-db"
+wrangler.jsonc    Worker "galiart", base D1 "galiard-db"
 docs/             Arquitectura, validación y despliegue
 ```
 
@@ -59,9 +59,9 @@ Cloudflare publica el Worker desde este repositorio en cada `push` a `main`. Det
 ## Conectar con Claude
 
 1. Configuración → Conectores → Agregar conector personalizado.
-2. Nombre: **Galiard**.
-3. URL: `https://galiard.<tu-subdominio>.workers.dev/mcp`
-4. Conectar → en la pantalla "Galiard quiere acceder a Claude" escribe la clave de acceso → Autorizar.
+2. Nombre: **Galiart**.
+3. URL: `https://galiart.<tu-subdominio>.workers.dev/mcp`
+4. Conectar → en la pantalla "Galiart quiere acceder a Claude" escribe la clave de acceso → Autorizar.
 
 ## Cambiar la clave de acceso
 

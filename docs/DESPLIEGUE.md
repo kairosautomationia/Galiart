@@ -1,12 +1,12 @@
-# Despliegue de Galiard
+# Despliegue de Galiart
 
 ## Recursos en Cloudflare
 
 | Recurso | Nombre |
 |---|---|
-| Worker | `galiard` |
+| Worker | `galiart` |
 | Base D1 | `galiard-db` (`b40f350b-15d4-427a-bcd9-63b014b5f2e5`) |
-| URL | `https://galiard.kairosautomation-ia.workers.dev` |
+| URL | `https://galiart.kairosautomation-ia.workers.dev` |
 
 Las tablas están en `schema.sql`. La clave de acceso (como hash) y el secreto de tokens viven solo en la tabla `config` de D1.
 
@@ -23,8 +23,8 @@ Cada `git push` a `main` publica una versión nueva.
 ## Comprobar
 
 ```bash
-curl https://galiard.kairosautomation-ia.workers.dev/.well-known/oauth-authorization-server
-curl -i -X POST https://galiard.kairosautomation-ia.workers.dev/mcp   # debe responder 401
+curl https://galiart.kairosautomation-ia.workers.dev/.well-known/oauth-authorization-server
+curl -i -X POST https://galiart.kairosautomation-ia.workers.dev/mcp   # debe responder 401
 ```
 
 ## Desde la terminal (opcional)

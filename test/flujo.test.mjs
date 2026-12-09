@@ -9,7 +9,7 @@ const DB = makeD1(readFileSync(new URL("../schema.sql", import.meta.url), "utf8"
 await DB.prepare("INSERT INTO config VALUES ('access_key_sha256', ?), ('token_secret', ?)")
   .bind(createHash("sha256").update(KEY).digest("hex"), randomBytes(32).toString("hex")).run();
 const env = { DB, ASSETS: { fetch: async () => new Response("<html>app</html>", { headers: { "Content-Type": "text/html" } }) } };
-const O = "https://galiard.ejemplo.workers.dev";
+const O = "https://galiart.ejemplo.workers.dev";
 const call = (path, init = {}) => worker.fetch(new Request(O + path, init), env);
 const b64u = (b) => Buffer.from(b).toString("base64url");
 let pass = 0; const ok = (m) => { pass++; console.log("  ✓", m); };
@@ -23,7 +23,7 @@ assert.equal(j.issuer, O); assert.deepEqual(j.code_challenge_methods_supported, 
 
 // 2. /mcp sin token -> 401 + WWW-Authenticate con resource_metadata
 r = await call("/mcp", { method: "POST", headers: { "Content-Type": "application/json" }, body: '{"jsonrpc":"2.0","id":1,"method":"initialize"}' });
-assert.equal(r.status, 401); assert.match(r.headers.get("WWW-Authenticate"), /resource_metadata="https:\/\/galiard\.ejemplo\.workers\.dev\/\.well-known\/oauth-protected-resource"/); assert.match(r.headers.get("WWW-Authenticate"), /^[\x20-\x7e]+$/); ok("401 con WWW-Authenticate");
+assert.equal(r.status, 401); assert.match(r.headers.get("WWW-Authenticate"), /resource_metadata="https:\/\/galiart\.ejemplo\.workers\.dev\/\.well-known\/oauth-protected-resource"/); assert.match(r.headers.get("WWW-Authenticate"), /^[\x20-\x7e]+$/); ok("401 con WWW-Authenticate");
 r = await call("/mcp", { method: "POST", headers: { Authorization: "Bearer gla_falso" }, body: "{}" }); assert.equal(r.status, 401); ok("token falso rechazado");
 
 // 3. Registro dinámico
@@ -35,9 +35,9 @@ assert.equal(r.status, 201); const cli = await r.json(); assert.match(cli.client
 
 // 4. /authorize
 const verifier = b64u(randomBytes(32)); const challenge = b64u(createHash("sha256").update(verifier).digest());
-const q = new URLSearchParams({ response_type: "code", client_id: cli.client_id, redirect_uri: RED, state: "xyz", code_challenge: challenge, code_challenge_method: "S256", scope: "galiard", resource: O + "/mcp" });
+const q = new URLSearchParams({ response_type: "code", client_id: cli.client_id, redirect_uri: RED, state: "xyz", code_challenge: challenge, code_challenge_method: "S256", scope: "galiart", resource: O + "/mcp" });
 r = await call("/authorize?" + q); let h = await r.text();
-assert.equal(r.status, 200); assert.match(h, /Galiard quiere acceder a Claude/); assert.doesNotMatch(h, /Galiart/); ok("pantalla de autorización");
+assert.equal(r.status, 200); assert.match(h, /Galiart quiere acceder a Claude/); assert.doesNotMatch(h, /Galiard/); ok("pantalla de autorización");
 r = await call("/authorize?" + new URLSearchParams({ ...Object.fromEntries(q), redirect_uri: "https://otro.com/cb" })); assert.equal(r.status, 400); ok("redirect_uri distinto rechazado");
 r = await call("/authorize?" + new URLSearchParams({ ...Object.fromEntries(q), code_challenge_method: "plain" })); assert.equal(r.status, 302); assert.match(r.headers.get("Location"), /error=invalid_request/); ok("PKCE plain rechazado");
 const form = (extra) => { const f = new URLSearchParams({ ...Object.fromEntries(q), ...extra }); return { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: f }; };
@@ -75,8 +75,8 @@ const AT = t2.access_token; let id = 0;
 const rpc = async (method, params) => { const res = await call("/mcp", { method: "POST", headers: { Authorization: "Bearer " + AT, "Content-Type": "application/json", Accept: "application/json, text/event-stream" }, body: JSON.stringify({ jsonrpc: "2.0", id: ++id, method, params }) }); assert.equal(res.status, 200); return res.json(); };
 const tool = async (name, args) => { const x = await rpc("tools/call", { name, arguments: args }); return x.result; };
 j = await rpc("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "test", version: "1" } });
-assert.deepEqual(j.result.serverInfo, { name: "galiard", title: "Galiard", version: "1.0.0" }); assert.equal(j.result.protocolVersion, "2025-06-18");
-assert.doesNotMatch(j.result.instructions, /Galiart/); ok("initialize");
+assert.deepEqual(j.result.serverInfo, { name: "galiart", title: "Galiart", version: "1.0.0" }); assert.equal(j.result.protocolVersion, "2025-06-18");
+assert.doesNotMatch(j.result.instructions, /Galiard/); ok("initialize");
 r = await call("/mcp", { method: "POST", headers: { Authorization: "Bearer " + AT }, body: '{"jsonrpc":"2.0","method":"notifications/initialized"}' }); assert.equal(r.status, 202); ok("notificación 202");
 j = await rpc("tools/list"); const names = j.result.tools.map((x) => x.name);
 assert.deepEqual(names, ["guardar_despacho", "registrar_evento", "listar_despachos", "buscar_despachos", "leer_despacho", "resumen_hoy"]); ok("tools/list");

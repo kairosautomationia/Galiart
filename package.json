@@ -1,9 +1,9 @@
 {
-  "name": "galiard",
+  "name": "galiart",
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Galiard: despachos de importación con servidor MCP remoto y OAuth 2.1 en Cloudflare",
+  "description": "Galiart: despachos de importación con servidor MCP remoto y OAuth 2.1 en Cloudflare",
   "scripts": {
     "dev": "npx wrangler dev --port 8788",
     "deploy": "npx wrangler deploy",
