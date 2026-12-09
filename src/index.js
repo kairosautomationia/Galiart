@@ -1,5 +1,6 @@
 // Galiart · Worker: aplicación, API y servidor MCP (Streamable HTTP, JSON-RPC 2.0)
-import { handleOAuth, verifyBearer, unauthorized, json, corsPreflight, sha256hex, safeEqual } from "./oauth.js";
+import { handleOAuth, verifyBearer, unauthorized, json, corsPreflight, ADMIN, resolverClave, usuarioPorId } from "./oauth.js";
+import { crearAgente, permiso, auditoria, tarifaDe } from "./agente.js";
 import { UI_URI, MAPA_URI, UI_MIME, UI_CSP, MODULOS, DESTINOS, buildUiHtml, uiResource, mapaResource } from "./app-ui.js";
 import { presentar, VISTA, usd, PASO_NOMBRE } from "./formato.js";
 import { REPORTE_URI, REPORTE_CSP, reporteHtml } from "./reporte-ui.js";
@@ -11,6 +12,7 @@ const INSTRUCTIONS =
   "Cómo elegir: para un resumen, balance o cómo va la situación usa resumen_general; para lo urgente o qué resolver hoy, resumen_hoy; " +
   "para un despacho concreto, leer_despacho; para listas con filtros, listar_despachos; para buscar un dato suelto, buscar_despachos; " +
   "para crear un despacho o corregir sus datos, guardar_despacho; para anotar que un paso ocurrió, registrar_evento. " +
+  "Para cargar varios despachos desde un Excel o CSV, cargar_despachos (primero con simular=true y guarda solo si el usuario confirma); para arreglar un evento mal anotado, corregir_evento o anular_evento (siempre con motivo, el N° sale en leer_despacho); para saber quién hizo qué, ver_cambios; para días libres y tarifas de navieras o depósitos, configurar_tarifa y listar_tarifas; para el equipo, crear_usuario, listar_usuarios y desactivar_usuario (solo administrador). " +
   "Las herramientas de texto ya devuelven sus resultados con títulos y tablas, y muestran una tarjeta con gráficas; presenta la respuesta de forma profesional y estructurada (título, cifras clave, tabla y una conclusión con la acción recomendada) y, si ayuda, agrega un gráfico con los datos devueltos. Usa abrir_galiart o ver_seguimiento_3d solo si el usuario pide explícitamente abrir o ver la interfaz, una pantalla o el mapa 3D; " +
   "nunca para responder preguntas, porque la interfaz muestra datos de demostración. " +
   "Las fechas van en formato AAAA-MM-DD y los montos en dólares.";
@@ -219,12 +221,12 @@ const TOOLS = [
 async function leer(env, id) {
   const d = await env.DB.prepare(`SELECT ${SEL} FROM despachos d WHERE d.id = ?`).bind(id).first();
   if (!d) throw new ToolError(`No existe el despacho ${id}`);
-  const ev = await env.DB.prepare("SELECT paso, fecha, nota, creado FROM eventos WHERE despacho_id = ? ORDER BY fecha, id").bind(id).all();
+  const ev = await env.DB.prepare("SELECT id, paso, fecha, nota, creado FROM eventos WHERE despacho_id = ? ORDER BY fecha, id").bind(id).all();
   return { ...(await conCosto(env, d)), eventos: ev.results || [] };
 }
 
 const HANDLERS = {
-  async guardar_despacho(env, a) {
+  async guardar_despacho(env, a, ctx = {}) {
     const id = str(a.id, 60);
     if (!id) throw new ToolError("Falta id");
     const campos = {};
@@ -257,28 +259,33 @@ const HANDLERS = {
       if (!["activo", "cerrado"].includes(a.estado)) throw new ToolError("estado no válido");
       campos.estado = a.estado;
     }
-    const existe = await env.DB.prepare("SELECT id FROM despachos WHERE id = ?").bind(id).first();
+    const existe = await env.DB.prepare("SELECT * FROM despachos WHERE id = ?").bind(id).first();
     const t = nowIso();
     if (!existe) {
       if (!campos.importador) throw new ToolError("Para crear un despacho falta importador");
-      const row = { id, contenedores: 1, dias_libres: 0, tarifa_demoraje: 0, estado: "activo", ...campos, creado: t, actualizado: t };
+      // Si no se indican, toma los días libres y la tarifa guardados para la naviera
+      const tar = await tarifaDe(env, "naviera", campos.naviera);
+      const row = { id, contenedores: 1, dias_libres: tar ? tar.dias_libres : 0, tarifa_demoraje: tar ? tar.tarifa_dia : 0, estado: "activo", ...campos, creado: t, actualizado: t };
       const ks = Object.keys(row);
-      await env.DB.prepare(`INSERT INTO despachos (${ks.join(",")}) VALUES (${ks.map(() => "?").join(",")})`)
-        .bind(...ks.map((k) => row[k] ?? null))
-        .run();
+      await env.DB.batch([
+        env.DB.prepare(`INSERT INTO despachos (${ks.join(",")}) VALUES (${ks.map(() => "?").join(",")})`).bind(...ks.map((k) => row[k] ?? null)),
+        auditoria(env, ctx.usuario, "crear_despacho", id, null, null, campos, null),
+      ]);
     } else {
       if (campos.importador === null) throw new ToolError("importador no puede quedar vacío");
       const ks = Object.keys(campos);
       if (ks.length) {
-        await env.DB.prepare(`UPDATE despachos SET ${ks.map((k) => k + " = ?").join(", ")}, actualizado = ? WHERE id = ?`)
-          .bind(...ks.map((k) => campos[k]), t, id)
-          .run();
+        const antes = Object.fromEntries(ks.map((k) => [k, existe[k]]));
+        await env.DB.batch([
+          env.DB.prepare(`UPDATE despachos SET ${ks.map((k) => k + " = ?").join(", ")}, actualizado = ? WHERE id = ?`).bind(...ks.map((k) => campos[k]), t, id),
+          auditoria(env, ctx.usuario, "editar_despacho", id, null, antes, campos, null),
+        ]);
       }
     }
     return { accion: existe ? "actualizado" : "creado", despacho: await leer(env, id) };
   },
 
-  async registrar_evento(env, a) {
+  async registrar_evento(env, a, ctx = {}) {
     const id = str(a.despacho_id, 60);
     if (!PASOS.includes(a.paso)) throw new ToolError("paso no válido");
     const fecha = a.fecha ?? hoy();
@@ -292,6 +299,7 @@ const HANDLERS = {
     ];
     if (a.paso === "arribo") stmts.push(env.DB.prepare("UPDATE despachos SET fecha_arribo = ? WHERE id = ? AND fecha_arribo IS NULL").bind(fecha, id));
     if (a.paso === "devolucion_vacio") stmts.push(env.DB.prepare("UPDATE despachos SET estado = 'cerrado' WHERE id = ?").bind(id));
+    stmts.push(auditoria(env, ctx.usuario, "registrar_evento", id, null, null, { paso: a.paso, fecha, nota: str(a.nota, 2000) }, null));
     await env.DB.batch(stmts);
     return { registrado: { despacho_id: id, paso: a.paso, fecha }, despacho: await leer(env, id) };
   },
@@ -481,12 +489,26 @@ const HANDLERS = {
   },
 };
 
+// Herramientas nuevas del agente (módulo aparte)
+const AGENTE = crearAgente({ PASOS, ToolError, str, isDate, nowIso, leer, REPORTE_URI });
+TOOLS.push(...AGENTE.TOOLS);
+Object.assign(HANDLERS, AGENTE.HANDLERS);
+
+// Ejecuta una herramienta con permisos según el rol del usuario
+async function ejecutar(env, nombre, args, ctx) {
+  const h = HANDLERS[nombre];
+  if (!h) throw new ToolError(`Herramienta desconocida: ${nombre}`);
+  const no = permiso(nombre, ctx.usuario);
+  if (no) throw new ToolError(no);
+  return h(env, args || {}, ctx);
+}
+
 // ---------- MCP (JSON-RPC 2.0) ----------
 const rpcResult = (id, result) => ({ jsonrpc: "2.0", id, result });
 const rpcError = (id, code, message) => ({ jsonrpc: "2.0", id: id ?? null, error: { code, message } });
 
-async function handleRpc(env, msg, origin) {
-  const ctx = { origin };
+async function handleRpc(env, msg, origin, usuario = ADMIN) {
+  const ctx = { origin, usuario };
   if (!msg || msg.jsonrpc !== "2.0" || typeof msg.method !== "string") return rpcError(msg?.id, -32600, "Solicitud no válida");
   const isNotification = msg.id === undefined || msg.id === null;
   const method = msg.method;
@@ -520,7 +542,7 @@ async function handleRpc(env, msg, origin) {
       const h = HANDLERS[params.name];
       if (!h) return rpcError(msg.id, -32602, `Herramienta desconocida: ${params.name}`);
       try {
-        const data = await h(env, params.arguments || {}, ctx);
+        const data = await ejecutar(env, params.name, params.arguments, ctx);
         const { texto, datos } = presentar(params.name, data);
         return rpcResult(msg.id, { content: [{ type: "text", text: texto }], structuredContent: datos, isError: false });
       } catch (e) {
@@ -555,6 +577,9 @@ async function handleMcp(req, env, origin) {
   if (req.method === "OPTIONS") return corsPreflight();
   const auth = await verifyBearer(req, env);
   if (!auth) return unauthorized(origin);
+  // Tokens anteriores sin usuario se tratan como administrador; un usuario desactivado pierde el acceso
+  const usuario = await usuarioPorId(env, auth.u);
+  if (!usuario) return unauthorized(origin);
   if (req.method === "GET") return json({ error: "Este servidor no abre flujos SSE; usa POST" }, 405, { Allow: "POST" });
   if (req.method === "DELETE") return new Response(null, { status: 204 });
   if (req.method !== "POST") return json(rpcError(null, -32600, "Método HTTP no permitido"), 405);
@@ -567,50 +592,70 @@ async function handleMcp(req, env, origin) {
   }
   if (Array.isArray(body)) {
     if (!body.length) return json(rpcError(null, -32600, "Lote vacío"), 400);
-    const out = (await Promise.all(body.map((m) => handleRpc(env, m, origin)))).filter(Boolean);
+    const out = (await Promise.all(body.map((m) => handleRpc(env, m, origin, usuario)))).filter(Boolean);
     return out.length ? json(out) : new Response(null, { status: 202 });
   }
-  const out = await handleRpc(env, body, origin);
+  const out = await handleRpc(env, body, origin, usuario);
   return out ? json(out) : new Response(null, { status: 202 });
 }
 
 // ---------- API REST (clave de acceso o token OAuth) ----------
+// Devuelve el usuario (clave principal = administrador, clave de usuario o token OAuth) o null
 async function apiAuth(req, env) {
-  if (await verifyBearer(req, env)) return true;
+  const tok = await verifyBearer(req, env);
+  if (tok) return usuarioPorId(env, tok.u);
   const m = (req.headers.get("Authorization") || "").match(/^Bearer\s+(.+)$/i);
-  if (!m) return false;
-  const row = await env.DB.prepare("SELECT valor FROM config WHERE clave = 'access_key_sha256'").first();
-  return !!row && safeEqual(await sha256hex(m[1].trim()), row.valor);
+  if (!m) return null;
+  return resolverClave(env, m[1]);
 }
 
 async function handleApi(req, env, url) {
   if (req.method === "OPTIONS") return corsPreflight();
   const path = url.pathname.replace(/\/+$/, "");
   if (path === "/api/salud") return json({ ok: true, servicio: "Galiart", fecha: hoy() });
-  if (!(await apiAuth(req, env))) return unauthorized(url.origin, "Usa Authorization: Bearer <clave de acceso>");
+  const usuario = await apiAuth(req, env);
+  if (!usuario) return unauthorized(url.origin, "Usa Authorization: Bearer <clave de acceso>");
+  const ctx = { origin: url.origin, usuario };
+  const run = (nombre, args) => ejecutar(env, nombre, args, ctx);
 
   try {
     if (path === "/api/despachos" && req.method === "GET") {
       const q = url.searchParams.get("q");
       return json(
         q
-          ? await HANDLERS.buscar_despachos(env, { texto: q, limite: Number(url.searchParams.get("limite")) || 20 })
-          : await HANDLERS.listar_despachos(env, Object.fromEntries(url.searchParams))
+          ? await run("buscar_despachos", { texto: q, limite: Number(url.searchParams.get("limite")) || 20 })
+          : await run("listar_despachos", Object.fromEntries(url.searchParams))
       );
     }
-    if (path === "/api/despachos" && req.method === "POST") return json(await HANDLERS.guardar_despacho(env, await req.json()));
-    if (path === "/api/hoy" && req.method === "GET") return json(await HANDLERS.resumen_hoy(env, {}));
+    if (path === "/api/despachos" && req.method === "POST") return json(await run("guardar_despacho", await req.json()));
+    if (path === "/api/hoy" && req.method === "GET") return json(await run("resumen_hoy", {}));
+    if (path === "/api/carga" && req.method === "POST") {
+      const ct = req.headers.get("Content-Type") || "";
+      const simular = url.searchParams.get("simular") === "1" || url.searchParams.get("simular") === "true";
+      const body = ct.includes("json") ? await req.json() : { csv: await req.text() };
+      return json(await run("cargar_despachos", { ...body, ...(simular ? { simular: true } : {}) }));
+    }
+    if (path === "/api/cambios" && req.method === "GET")
+      return json(await run("ver_cambios", { despacho_id: url.searchParams.get("despacho") || undefined, limite: Number(url.searchParams.get("limite")) || 50 }));
+    if (path === "/api/tarifas" && req.method === "GET") return json(await run("listar_tarifas", {}));
+    if (path === "/api/tarifas" && req.method === "POST") return json(await run("configurar_tarifa", await req.json()));
     const m = path.match(/^\/api\/despachos\/([^/]+)(\/eventos)?$/);
     if (m) {
       const id = decodeURIComponent(m[1]);
-      if (!m[2] && req.method === "GET") return json(await HANDLERS.leer_despacho(env, { id }));
+      if (!m[2] && req.method === "GET") return json(await run("leer_despacho", { id }));
       if (!m[2] && (req.method === "PUT" || req.method === "PATCH"))
-        return json(await HANDLERS.guardar_despacho(env, { ...(await req.json()), id }));
-      if (m[2] && req.method === "POST") return json(await HANDLERS.registrar_evento(env, { ...(await req.json()), despacho_id: id }));
+        return json(await run("guardar_despacho", { ...(await req.json()), id }));
+      if (m[2] && req.method === "POST") return json(await run("registrar_evento", { ...(await req.json()), despacho_id: id }));
+    }
+    const me = path.match(/^\/api\/despachos\/([^/]+)\/eventos\/(\d+)$/);
+    if (me) {
+      const base = { despacho_id: decodeURIComponent(me[1]), evento_id: Number(me[2]) };
+      if (req.method === "PATCH" || req.method === "PUT") return json(await run("corregir_evento", { ...(await req.json()), ...base }));
+      if (req.method === "DELETE") return json(await run("anular_evento", { ...(await req.json().catch(() => ({}))), ...base }));
     }
     return json({ error: "Ruta no encontrada" }, 404);
   } catch (e) {
-    if (e instanceof ToolError) return json({ error: e.message }, 400);
+    if (e instanceof ToolError) return json({ error: e.message }, /lectura|administrador/.test(e.message) ? 403 : 400);
     if (e instanceof SyntaxError) return json({ error: "JSON no válido" }, 400);
     console.error(e);
     return json({ error: "Error interno" }, 500);

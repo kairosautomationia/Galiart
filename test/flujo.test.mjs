@@ -81,7 +81,7 @@ assert.equal(j.result.serverInfo.name, "galiart"); assert.equal(j.result.serverI
 assert.doesNotMatch(j.result.instructions, /Galiard/); const ini_caps = j.result.capabilities; ok("initialize");
 r = await call("/mcp", { method: "POST", headers: { Authorization: "Bearer " + AT }, body: '{"jsonrpc":"2.0","method":"notifications/initialized"}' }); assert.equal(r.status, 202); ok("notificación 202");
 j = await rpc("tools/list"); const names = j.result.tools.map((x) => x.name);
-assert.deepEqual(names, ["guardar_despacho", "registrar_evento", "listar_despachos", "buscar_despachos", "leer_despacho", "resumen_general", "resumen_hoy", "abrir_galiart", "ver_seguimiento_3d"]); ok("tools/list");
+assert.deepEqual(names, ["guardar_despacho", "registrar_evento", "listar_despachos", "buscar_despachos", "leer_despacho", "resumen_general", "resumen_hoy", "abrir_galiart", "ver_seguimiento_3d", "cargar_despachos", "corregir_evento", "anular_evento", "ver_cambios", "configurar_tarifa", "listar_tarifas", "crear_usuario", "listar_usuarios", "desactivar_usuario"]); ok("tools/list");
 const tAbrir = j.result.tools.find((x) => x.name === "abrir_galiart");
 assert.equal(tAbrir._meta.ui.resourceUri, "ui://galiart/sistema-v10"); assert.equal(tAbrir._meta["ui/resourceUri"], "ui://galiart/sistema-v10"); ok("herramienta enlazada a la interfaz");
 for (const n of ["guardar_despacho", "registrar_evento", "listar_despachos", "buscar_despachos", "leer_despacho", "resumen_general", "resumen_hoy"]) assert.equal(j.result.tools.find((x) => x.name === n)._meta.ui.resourceUri, "ui://galiart/reporte-v10");
@@ -148,5 +148,92 @@ r = await call("/api/despachos?estado=todos", { headers: { Authorization: "Beare
 r = await call("/api/despachos/D-003/eventos", { method: "POST", headers: { Authorization: "Bearer " + AT, "Content-Type": "application/json" }, body: JSON.stringify({ paso: "tributos_pagados" }) }); assert.equal(r.status, 200); ok("api con token OAuth");
 r = await call("/api/hoy", { headers: { Authorization: "Bearer " + KEY } }); assert.equal(r.status, 200); ok("api hoy");
 r = await call("/"); assert.equal(await r.text(), "<html>app</html>"); ok("app estática");
+
+// 8. Mejoras para el agente
+// 8.1 Tarifas
+x = await tool("configurar_tarifa", { tipo: "naviera", nombre: "MSC", dias_libres: 7, tarifa_dia: 90 }); assert.equal(x.isError, false); assert.match(x.content[0].text, /Tarifa guardada/); ok("configurar tarifa de naviera");
+x = await tool("configurar_tarifa", { tipo: "deposito", nombre: "Contecon", dias_libres: 3, tarifa_dia: 25 }); assert.equal(x.isError, false); ok("configurar tarifa de depósito");
+x = await tool("configurar_tarifa", { tipo: "naviera", nombre: "msc", dias_libres: 10, tarifa_dia: 80 }); assert.match(x.content[0].text, /actualizada/); ok("tarifa sin distinguir mayúsculas se actualiza");
+x = await tool("listar_tarifas", {}); assert.equal(x.structuredContent.total, 2); ok("listar tarifas");
+{ const antes = (await tool("leer_despacho", { id: "D-002" })).structuredContent.despacho; x = await tool("configurar_tarifa", { tipo: "naviera", nombre: antes.naviera || "Naviera B", dias_libres: 99, tarifa_dia: 1 }); const despues = (await tool("leer_despacho", { id: "D-002" })).structuredContent.despacho; assert.equal(despues.costo_extra, antes.costo_extra); assert.equal(despues.dias_libres, antes.dias_libres); } ok("la tarifa no cambia despachos existentes");
+x = await tool("guardar_despacho", { id: "T-100", importador: "Tarifa SA", naviera: "MSC" }); assert.equal(x.structuredContent.despacho.dias_libres, 10); assert.equal(x.structuredContent.despacho.tarifa_demoraje, 80); ok("despacho nuevo toma la tarifa de la naviera");
+x = await tool("guardar_despacho", { id: "T-101", importador: "Tarifa SA", naviera: "MSC", dias_libres: 4 }); assert.equal(x.structuredContent.despacho.dias_libres, 4); assert.equal(x.structuredContent.despacho.tarifa_demoraje, 80); ok("lo indicado prevalece sobre la tarifa");
+
+// 8.2 Corregir y anular eventos
+x = await tool("leer_despacho", { id: "D-002" }); { const evs = x.structuredContent.despacho.eventos; assert.ok(evs.every((e) => Number.isInteger(e.id))); assert.match(x.content[0].text, /\| N° \| Fecha/); }
+ok("leer_despacho muestra el N° de cada evento");
+x = await tool("registrar_evento", { despacho_id: "T-100", paso: "arribo", fecha: d(3) });
+x = await tool("registrar_evento", { despacho_id: "T-100", paso: "aforo", fecha: d(1), nota: "mal anotado" });
+const evAforo = x.structuredContent.despacho.eventos.find((e) => e.paso === "aforo").id;
+const evArribo = x.structuredContent.despacho.eventos.find((e) => e.paso === "arribo").id;
+assert.equal(x.structuredContent.despacho.fecha_arribo, d(3));
+x = await tool("corregir_evento", { despacho_id: "T-100", evento_id: evAforo, motivo: "no" }); assert.equal(x.isError, true); ok("corregir exige motivo");
+x = await tool("corregir_evento", { despacho_id: "T-100", evento_id: evAforo, motivo: "Sin cambios" }); assert.equal(x.isError, true); ok("corregir sin cambios avisa");
+x = await tool("corregir_evento", { despacho_id: "D-002", evento_id: evAforo, motivo: "otro despacho" }); assert.equal(x.isError, true); ok("no se corrige un evento de otro despacho");
+x = await tool("corregir_evento", { despacho_id: "T-100", evento_id: evAforo, paso: "ingreso_deposito", nota: "Era ingreso al depósito", motivo: "Se anotó el paso equivocado" });
+assert.equal(x.isError, false); assert.equal(x.structuredContent.despacho.paso_actual, "ingreso_deposito"); assert.match(x.content[0].text, /corregido/); ok("corregir evento recalcula el paso actual");
+x = await tool("corregir_evento", { despacho_id: "T-100", evento_id: evArribo, fecha: d(5), motivo: "Fecha de arribo real según la naviera" });
+assert.equal(x.structuredContent.despacho.fecha_arribo, d(5)); ok("corregir el arribo ajusta la fecha de arribo");
+x = await tool("registrar_evento", { despacho_id: "T-100", paso: "devolucion_vacio", fecha: d(0) }); assert.equal(x.structuredContent.despacho.estado, "cerrado");
+const evDev = x.structuredContent.despacho.eventos.find((e) => e.paso === "devolucion_vacio").id;
+x = await tool("anular_evento", { despacho_id: "T-100", evento_id: evDev, motivo: "El vacío no se ha devuelto todavía" });
+assert.equal(x.isError, false); assert.equal(x.structuredContent.despacho.estado, "activo"); assert.equal(x.structuredContent.despacho.paso_actual, "ingreso_deposito"); assert.ok(!x.structuredContent.despacho.eventos.some((e) => e.id === evDev)); ok("anular la devolución reabre el despacho");
+{ const a = await DB.prepare("SELECT * FROM eventos_anulados WHERE id = ?").bind(evDev).first(); assert.equal(a.paso, "devolucion_vacio"); assert.equal(a.anulado_por, "admin"); assert.match(a.motivo, /no se ha devuelto/); } ok("el evento anulado queda guardado");
+x = await tool("anular_evento", { despacho_id: "T-100", evento_id: evDev, motivo: "otra vez" }); assert.equal(x.isError, true); ok("anular dos veces avisa");
+
+// 8.3 Historial de cambios
+x = await tool("ver_cambios", { despacho_id: "T-100" }); { const acc = x.structuredContent.cambios.map((c) => c.accion); for (const a of ["crear_despacho", "registrar_evento", "corregir_evento", "anular_evento"]) assert.ok(acc.includes(a), a);
+  const cor = x.structuredContent.cambios.find((c) => c.accion === "corregir_evento" && c.antes.paso === "aforo"); assert.equal(cor.despues.paso, "ingreso_deposito"); assert.equal(cor.usuario_nombre, "Administrador"); }
+assert.match(x.content[0].text, /Historial de cambios · T-100/); ok("ver_cambios con antes, después y quién");
+
+// 8.4 Carga desde Excel
+const CSV = "despacho;importador;categoria_mercancia;naviera;contenedores;fecha_envio_documentos;fecha_arribo_buque;fecha_pago_tributos;canal_aforo;fecha_aforo;hubo_observacion_senae;dias_libres_naviera;tarifa_demoraje_dia;causa_principal_retraso;cobro_demoraje_total\n" +
+  `X-001;Excel Uno SA;Repuestos;MSC;2;${d(10)};${d(6)};${d(5)};Físico;${d(2)};sí;;;Demora en aforo;120\n` +
+  `X-002;Excel Dos SA;Textiles;Naviera Z;1;${d(4).split("-").reverse().join("/")};;;documental;;no;5;"75,5";;\n` +
+  `X-003;;Sin importador;MSC;1;;;;;;;;;;\n` +
+  `X-004;Mala Fecha;Algo;MSC;1;31/02/2026;;;;;;;;;\n`;
+x = await tool("cargar_despachos", { csv: CSV, simular: true }); { const s = x.structuredContent; assert.equal(s.simulado, true); assert.equal(s.creados, 2); assert.equal(s.errores.length, 2); assert.ok(s.columnas_ignoradas.includes("cobro_demoraje_total")); }
+assert.equal((await DB.prepare("SELECT COUNT(*) n FROM despachos WHERE id LIKE 'X-%'").first()).n, 0); assert.match(x.content[0].text, /Simulación/); ok("simular no guarda nada");
+x = await tool("cargar_despachos", { csv: CSV }); { const s = x.structuredContent; assert.equal(s.creados, 2); assert.equal(s.eventos_nuevos, 6); assert.deepEqual(s.errores.map((e) => e.fila), [4, 5]); }
+ok("carga desde CSV crea despachos y eventos");
+x = await tool("leer_despacho", { id: "X-001" }); { const v = x.structuredContent.despacho; assert.equal(v.canal, "fisico"); assert.equal(v.fecha_arribo, d(6)); assert.equal(v.dias_libres, 10); assert.equal(v.tarifa_demoraje, 80); assert.equal(v.paso_actual, "observacion"); assert.equal(v.notas, "Demora en aforo"); assert.equal(v.eventos.length, 5); }
+ok("fila de Excel: canal, arribo, tarifa de la naviera, observación y notas");
+x = await tool("leer_despacho", { id: "X-002" }); { const v = x.structuredContent.despacho; assert.equal(v.tarifa_demoraje, 75.5); assert.equal(v.dias_libres, 5); assert.equal(v.eventos[0].fecha, d(4)); } ok("fechas DD/MM/AAAA y decimales con coma");
+x = await tool("cargar_despachos", { csv: CSV }); assert.equal(x.structuredContent.eventos_nuevos, 0); assert.equal(x.structuredContent.eventos_ya_registrados, 6); ok("volver a cargar no duplica eventos");
+x = await tool("cargar_despachos", { filas: [{ Despacho: "X-001", "Fecha devolución vacío": d(0) }] }); assert.equal(x.structuredContent.actualizados, 1);
+assert.equal((await tool("leer_despacho", { id: "X-001" })).structuredContent.despacho.estado, "cerrado"); ok("filas como objetos con encabezados libres; la devolución cierra");
+x = await tool("cargar_despachos", { filas: [] }); assert.equal(x.isError, true); ok("carga vacía avisa");
+r = await call("/api/carga?simular=1", { method: "POST", headers: { Authorization: "Bearer " + KEY, "Content-Type": "text/csv" }, body: "despacho,importador\nX-900,Api SA\n" }); assert.equal(r.status, 200); assert.equal((await r.json()).creados, 1); ok("api de carga (simulación)");
+
+// 8.5 Usuarios y roles
+x = await tool("crear_usuario", { nombre: "Ana Operadora", rol: "operador" }); const ANA = x.structuredContent.clave; const anaId = x.structuredContent.usuario.id; assert.match(ANA, /^GLU-/); assert.match(x.content[0].text, /Se muestra solo esta vez/); ok("crear usuario operador");
+x = await tool("crear_usuario", { nombre: "Luis Lector", rol: "lector" }); const LUIS = x.structuredContent.clave; const luisId = x.structuredContent.usuario.id; ok("crear usuario lector");
+x = await tool("crear_usuario", { nombre: "Malo", rol: "admin" }); assert.equal(x.isError, true); ok("no se crean administradores");
+x = await tool("listar_usuarios", {}); assert.equal(x.structuredContent.total, 2); ok("listar usuarios");
+// Ana se conecta con su propia clave por OAuth
+const conectar = async (clave) => {
+  const v = b64u(randomBytes(32)); const ch = b64u(createHash("sha256").update(v).digest());
+  const qq = new URLSearchParams({ response_type: "code", client_id: cli.client_id, redirect_uri: RED, state: "s", code_challenge: ch, code_challenge_method: "S256", scope: "galiart", resource: O + "/mcp" });
+  const rr = await call("/authorize", { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ ...Object.fromEntries(qq), clave, decision: "allow" }) });
+  if (rr.status !== 302) return null;
+  const cc = new URL(rr.headers.get("Location")).searchParams.get("code");
+  return (await (await tok({ grant_type: "authorization_code", code: cc, redirect_uri: RED, client_id: cli.client_id, code_verifier: v })).json());
+};
+const tAna = await conectar(ANA); assert.match(tAna.access_token, /^gla_/); ok("usuario entra con su propia clave");
+const toolCon = async (at, name, args) => (await (await call("/mcp", { method: "POST", headers: { Authorization: "Bearer " + at, "Content-Type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }) })).json()).result;
+x = await toolCon(tAna.access_token, "registrar_evento", { despacho_id: "X-002", paso: "dai_transmitida", fecha: d(1) }); assert.equal(x.isError, false); ok("operador registra eventos");
+x = await toolCon(tAna.access_token, "crear_usuario", { nombre: "Otro" }); assert.equal(x.isError, true); assert.match(x.content[0].text, /administrador/); ok("operador no gestiona usuarios");
+x = await tool("ver_cambios", { despacho_id: "X-002" }); assert.equal(x.structuredContent.cambios[0].usuario_nombre, "Ana Operadora"); ok("el cambio queda firmado por Ana");
+const tLuis = await conectar(LUIS);
+x = await toolCon(tLuis.access_token, "leer_despacho", { id: "X-002" }); assert.equal(x.isError, false); ok("lector consulta");
+x = await toolCon(tLuis.access_token, "registrar_evento", { despacho_id: "X-002", paso: "aforo" }); assert.equal(x.isError, true); assert.match(x.content[0].text, /solo lectura/); ok("lector no puede registrar");
+r = await call("/api/despachos/X-002/eventos", { method: "POST", headers: { Authorization: "Bearer " + LUIS, "Content-Type": "application/json" }, body: JSON.stringify({ paso: "aforo" }) }); assert.equal(r.status, 403); ok("api: lector bloqueado con su clave");
+r = await call("/api/despachos/X-002", { headers: { Authorization: "Bearer " + ANA } }); assert.equal(r.status, 200); ok("api: operador con su clave");
+x = await tool("desactivar_usuario", { id: anaId }); assert.equal(x.isError, false);
+r = await call("/mcp", { method: "POST", headers: { Authorization: "Bearer " + tAna.access_token, "Content-Type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "ping" }) }); assert.equal(r.status, 401); ok("usuario desactivado pierde el acceso al instante");
+r = await tok({ grant_type: "refresh_token", refresh_token: tAna.refresh_token, client_id: cli.client_id }); assert.equal(r.status, 400); ok("usuario desactivado no renueva sesión");
+assert.equal(await conectar(ANA), null); ok("clave de usuario desactivado rechazada");
+x = await tool("desactivar_usuario", { id: "admin" }); assert.equal(x.isError, true); ok("el administrador no se desactiva");
+r = await call("/api/cambios?despacho=T-100", { headers: { Authorization: "Bearer " + KEY } }); assert.ok((await r.json()).total >= 4); ok("api de historial de cambios");
 
 console.log(`\n${pass} pruebas superadas`);

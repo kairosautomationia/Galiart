@@ -24,12 +24,27 @@ Despachos de importación para una agencia de aduanas en Ecuador, con **servidor
 | `registrar_evento` | Anota que un paso ocurrió; `devolucion_vacio` cierra el despacho. El paso actual es siempre el del evento más reciente | Texto y tarjeta |
 | `ver_seguimiento_3d` | Mapa 3D de trazabilidad: todos los despachos activos en el punto de su paso, con color por días libres, incidencias y detalle al tocar. Con `vista: demo` o D-01 a D-18 muestra la demostración animada | Mapa 3D |
 | `abrir_galiart` | Abre la interfaz completa en el chat, en pantalla completa, en el panel de Claude o en el navegador | Interfaz |
+| `cargar_despachos` | Carga varios despachos desde la plantilla de Excel o CSV (`docs/plantilla-despachos.csv`): crea o actualiza despachos y registra un evento por cada fecha, sin duplicar. Con `simular: true` muestra qué haría sin guardar | Texto |
+| `corregir_evento` | Corrige fecha, paso o nota de un evento (con motivo) y recalcula el paso actual | Texto y tarjeta |
+| `anular_evento` | Anula un evento (con motivo). Queda guardado en `eventos_anulados`; si era la devolución del vacío, el despacho se reabre | Texto y tarjeta |
+| `ver_cambios` | Quién hizo qué y cuándo, con el antes y el después | Texto |
+| `configurar_tarifa` / `listar_tarifas` | Días libres y tarifa diaria por naviera o depósito. Los despachos nuevos de la naviera los toman si no se indican; los ya registrados no cambian | Texto |
+| `crear_usuario` / `listar_usuarios` / `desactivar_usuario` | Solo administrador. Cada persona tiene su clave; rol `operador` (consulta y registra) o `lector` (solo consulta) | Texto |
 
 Costo extra = días excedidos × tarifa de demoraje × contenedores. Días excedidos = días desde el arribo (o hasta la devolución del vacío) menos los días libres. "Hoy" usa la hora de Ecuador.
 
 ## Vistas dentro de Claude (MCP Apps)
 
-`src/app-ui.js` (interfaz y mapa) y `src/reporte-ui.js` (tarjetas). Las direcciones llevan versión (`UI_VERSION`, hoy `v6`): **súbela cada vez que cambies una vista**, porque Claude guarda una copia por dirección.
+`src/app-ui.js` (interfaz y mapa) y `src/reporte-ui.js` (tarjetas). Las direcciones llevan versión (`UI_VERSION`, hoy `v10`): **súbela cada vez que cambies una vista**, porque Claude guarda una copia por dirección.
+
+## Usuarios y auditoría
+
+- La clave de acceso original es la del **administrador**. Cada usuario creado con `crear_usuario` tiene su propia clave (se muestra una sola vez) y entra en la misma pantalla de autorización.
+- Cada creación, edición, evento, corrección, anulación, carga, tarifa y cambio de usuario queda en la tabla `auditoria` con usuario, fecha, antes, después y motivo.
+- Desactivar un usuario corta su acceso al instante (los tokens se verifican contra la tabla `usuarios`).
+- Las sesiones conectadas antes de esta versión siguen funcionando y cuentan como administrador.
+
+API: `POST /api/carga` (CSV o JSON, `?simular=1`), `GET /api/cambios?despacho=…`, `GET|POST /api/tarifas`, `PATCH|DELETE /api/despachos/:id/eventos/:n`.
 
 ## Seguridad
 
@@ -43,7 +58,8 @@ Costo extra = días excedidos × tarifa de demoraje × contenedores. Días exced
 
 ```
 src/index.js      Worker: API y servidor MCP
-src/oauth.js      OAuth 2.1
+src/agente.js     Carga desde Excel, correcciones, tarifas, usuarios y auditoría
+src/oauth.js      OAuth 2.1 y usuarios
 src/formato.js    Texto con tablas de cada respuesta
 src/app-ui.js     Interfaz y mapa 3D dentro de Claude
 src/reporte-ui.js Tarjetas con gráficas
@@ -60,11 +76,14 @@ docs/             Arquitectura, validación y despliegue
 npm test     # requiere Node 22 o superior
 ```
 
-Cubre descubrimiento, registro, autorización con clave, PKCE, caducidad, renovación con rotación, las seis herramientas y la API.
+Cubre descubrimiento, registro, autorización con clave, PKCE, caducidad, renovación con rotación, todas las herramientas, roles, auditoría, carga desde Excel y la API.
 
 ## Volver a una versión anterior
 
-La rama `respaldo-antes-mapa-real` guarda la versión previa al mapa con datos reales. Para restaurar un archivo: `git checkout respaldo-antes-mapa-real -- <archivo>`, y después `git commit` y `git push`.
+- `respaldo-antes-mejoras-agente`: versión previa a la carga desde Excel, correcciones, tarifas y usuarios. Las tablas nuevas (`tarifas`, `usuarios`, `auditoria`, `eventos_anulados`) no estorban a la versión anterior, así que basta con volver el código.
+- `respaldo-antes-mapa-real`: versión previa al mapa con datos reales.
+
+Volver todo: `git checkout respaldo-antes-mejoras-agente -- src test README.md`, después `git commit` y `git push`.
 
 ## Despliegue
 

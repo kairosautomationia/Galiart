@@ -37,6 +37,29 @@ async function getConfig(env, clave) {
   return row ? row.valor : null;
 }
 
+// ---- Usuarios: la clave de acceso original es el administrador; cada usuario tiene su propia clave ----
+export const ADMIN = { id: "admin", nombre: "Administrador", rol: "admin" };
+
+export async function resolverClave(env, clave) {
+  const given = await sha256hex(String(clave || "").trim());
+  const expected = await getConfig(env, "access_key_sha256");
+  if (expected && safeEqual(given, expected)) return ADMIN;
+  const u = await env.DB.prepare("SELECT id, nombre, rol FROM usuarios WHERE clave_sha256 = ? AND activo = 1").bind(given).first();
+  return u || null;
+}
+
+export async function usuarioActivo(env, id) {
+  if (!id || id === ADMIN.id) return true;
+  const u = await env.DB.prepare("SELECT activo FROM usuarios WHERE id = ?").bind(id).first();
+  return !!(u && u.activo);
+}
+
+export async function usuarioPorId(env, id) {
+  if (!id || id === ADMIN.id) return ADMIN;
+  const u = await env.DB.prepare("SELECT id, nombre, rol, activo FROM usuarios WHERE id = ?").bind(id).first();
+  return u && u.activo ? { id: u.id, nombre: u.nombre, rol: u.rol } : null;
+}
+
 // ---- Cifrado de tokens de acceso (AES-GCM, clave derivada con HKDF del secreto en D1) ----
 let keyCache = null;
 async function tokenKey(env) {
@@ -208,9 +231,9 @@ button.ok{background:var(--acc);border-color:var(--acc);color:#fff}
 </style></head><body><main>
 <div class="top"><svg viewBox="0 0 48 48" aria-hidden="true"><rect width="48" height="48" rx="12" fill="#1f6f78"/><rect x="11" y="12" width="7" height="6" rx="1" fill="#ff6db5"/><rect x="19" y="12" width="7" height="6" rx="1" fill="#fbfbf2"/><rect x="27" y="12" width="7" height="6" rx="1" fill="#f2b84b"/><rect x="15" y="19" width="7" height="6" rx="1" fill="#fbfbf2"/><rect x="23" y="19" width="7" height="6" rx="1" fill="#ff6db5"/><path d="M8 27h32l-4.5 9.5a2 2 0 0 1-1.8 1.1H14.3a2 2 0 0 1-1.8-1.1z" fill="#fbfbf2"/><path d="M6 41c3 0 3-1.6 6-1.6s3 1.6 6 1.6 3-1.6 6-1.6 3 1.6 6 1.6 3-1.6 6-1.6 3 1.6 6 1.6" fill="none" stroke="#a5d8de" stroke-width="2" stroke-linecap="round"/></svg>
 <h1>Galiart quiere acceder a ${esc(clientName)}</h1></div>
-<p>${esc(clientName)} podrá leer, buscar y guardar despachos y eventos en Galiart. Volverás a ${esc(host)}.</p>
+<p>${esc(clientName)} podrá leer, buscar y guardar despachos y eventos en Galiart con tu usuario. Volverás a ${esc(host)}.</p>
 <form method="post" action="/authorize">${hidden}
-<label for="clave">Clave de acceso</label>
+<label for="clave">Tu clave de acceso</label>
 <input id="clave" name="clave" type="password" autocomplete="current-password" required autofocus>
 ${error ? `<p class="err" role="alert">${esc(error)}</p>` : ""}
 <div class="row"><button type="submit" name="decision" value="deny">Cancelar</button><button class="ok" type="submit" name="decision" value="allow">Autorizar</button></div>
@@ -254,29 +277,28 @@ async function authorize(req, env) {
 
   if (p.decision === "deny") return redirectWith(p.redirect_uri, { error: "access_denied", state: p.state });
 
-  const expected = await getConfig(env, "access_key_sha256");
-  const given = await sha256hex(String(p.clave || "").trim());
-  if (!expected || !safeEqual(given, expected)) {
+  const quien = await resolverClave(env, p.clave);
+  if (!quien) {
     await new Promise((r) => setTimeout(r, 600));
     return html(authorizePage(p, client.client_name, "Clave incorrecta. Inténtalo de nuevo."), 401);
   }
 
   const code = "glk_" + randomToken(32);
   await env.DB.prepare(
-    "INSERT INTO oauth_codes (code_hash, client_id, redirect_uri, code_challenge, scope, resource, expira) VALUES (?, ?, ?, ?, ?, ?, ?)"
+    "INSERT INTO oauth_codes (code_hash, client_id, redirect_uri, code_challenge, scope, resource, expira, usuario) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
   )
-    .bind(await sha256hex(code), client.client_id, p.redirect_uri, p.code_challenge, SCOPE, p.resource || null, now() + CODE_TTL)
+    .bind(await sha256hex(code), client.client_id, p.redirect_uri, p.code_challenge, SCOPE, p.resource || null, now() + CODE_TTL, quien.id)
     .run();
   return redirectWith(p.redirect_uri, { code, state: p.state });
 }
 
 // ---- /token ----
-async function issueTokens(env, clientId, scope) {
+async function issueTokens(env, clientId, scope, usuario) {
   const exp = now() + ACCESS_TTL;
-  const access = await sealAccess(env, { t: "a", c: clientId, s: scope, e: exp, j: randomToken(8) });
+  const access = await sealAccess(env, { t: "a", c: clientId, s: scope, e: exp, j: randomToken(8), u: usuario || ADMIN.id });
   const refresh = "glr_" + randomToken(32);
-  await env.DB.prepare("INSERT INTO oauth_tokens (token_hash, client_id, scope, expira, creado) VALUES (?, ?, ?, ?, ?)")
-    .bind(await sha256hex(refresh), clientId, scope, now() + REFRESH_TTL, now())
+  await env.DB.prepare("INSERT INTO oauth_tokens (token_hash, client_id, scope, expira, creado, usuario) VALUES (?, ?, ?, ?, ?, ?)")
+    .bind(await sha256hex(refresh), clientId, scope, now() + REFRESH_TTL, now(), usuario || ADMIN.id)
     .run();
   return json({ access_token: access, token_type: "Bearer", expires_in: ACCESS_TTL, refresh_token: refresh, scope });
 }
@@ -313,7 +335,7 @@ async function token(req, env) {
     if (p.redirect_uri && p.redirect_uri !== row.redirect_uri) return oauthError("invalid_grant", "redirect_uri no coincide");
     if (!safeEqual(await sha256b64u(p.code_verifier), row.code_challenge)) return oauthError("invalid_grant", "PKCE no válido");
     await env.DB.prepare("DELETE FROM oauth_codes WHERE expira < ?").bind(now() - 3600).run();
-    return issueTokens(env, client.client_id, row.scope || SCOPE);
+    return issueTokens(env, client.client_id, row.scope || SCOPE, row.usuario);
   }
 
   if (p.grant_type === "refresh_token") {
@@ -326,7 +348,8 @@ async function token(req, env) {
     const upd = await env.DB.prepare("UPDATE oauth_tokens SET revocado = 1 WHERE token_hash = ? AND revocado = 0").bind(hash).run();
     if (!upd.meta || upd.meta.changes !== 1) return oauthError("invalid_grant", "Token de renovación ya usado");
     await env.DB.prepare("DELETE FROM oauth_tokens WHERE expira < ?").bind(now()).run();
-    return issueTokens(env, client.client_id, row.scope || SCOPE);
+    if (!(await usuarioActivo(env, row.usuario))) return oauthError("invalid_grant", "El usuario fue desactivado");
+    return issueTokens(env, client.client_id, row.scope || SCOPE, row.usuario);
   }
 
   return oauthError("unsupported_grant_type", "Solo authorization_code y refresh_token");

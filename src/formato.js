@@ -19,7 +19,7 @@ export const PASO_NOMBRE = {
 
 export const VISTA = {
   resumen_general: "general", resumen_hoy: "hoy", leer_despacho: "despacho",
-  guardar_despacho: "despacho", registrar_evento: "despacho", listar_despachos: "lista", buscar_despachos: "lista",
+  guardar_despacho: "despacho", registrar_evento: "despacho", corregir_evento: "despacho", anular_evento: "despacho", listar_despachos: "lista", buscar_despachos: "lista",
 };
 
 const fmtUSD = new Intl.NumberFormat("es-EC", { style: "currency", currency: "USD", minimumFractionDigits: 0, maximumFractionDigits: 2 });
@@ -90,7 +90,7 @@ function md_despacho(d, accion) {
     `**Avance por fase:** ${fases}`,
   ];
   if (d.eventos && d.eventos.length)
-    partes.push("### Historial\n" + tabla(["Fecha", "Paso", "Nota"], d.eventos.map((e) => [e.fecha, paso(e.paso), e.nota])));
+    partes.push("### Historial\n" + tabla(["N°", "Fecha", "Paso", "Nota"], d.eventos.map((e) => [e.id ?? "—", e.fecha, paso(e.paso), e.nota])));
   if (d.notas) partes.push(`> ${d.notas}`);
   return partes.join("\n\n");
 }
@@ -117,7 +117,7 @@ export function presentar(nombre, data) {
     return { texto: md_lista(data, titulo), datos: { vista, titulo, ...data } };
   }
   const despacho = data.despacho || data;
-  const accion = data.accion ? (data.accion === "creado" ? "creado" : "actualizado")
+  const accion = data.accion ? String(data.accion)
     : data.registrado ? `registrado: ${paso(data.registrado.paso)} (${data.registrado.fecha})` : "";
   return { texto: md_despacho(despacho, accion), datos: { vista, accion, despacho, ...(data.registrado ? { registrado: data.registrado } : {}) } };
 }
