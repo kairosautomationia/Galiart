@@ -83,7 +83,7 @@ r = await call("/mcp", { method: "POST", headers: { Authorization: "Bearer " + A
 j = await rpc("tools/list"); const names = j.result.tools.map((x) => x.name);
 assert.deepEqual(names, ["guardar_despacho", "registrar_evento", "listar_despachos", "buscar_despachos", "leer_despacho", "resumen_general", "resumen_hoy", "abrir_galiart", "ver_seguimiento_3d", "cargar_despachos", "corregir_evento", "anular_evento", "ver_cambios", "configurar_tarifa", "listar_tarifas", "crear_usuario", "listar_usuarios", "desactivar_usuario"]); ok("tools/list");
 const tAbrir = j.result.tools.find((x) => x.name === "abrir_galiart");
-assert.equal(tAbrir._meta.ui.resourceUri, "ui://galiart/sistema-v10"); assert.equal(tAbrir._meta["ui/resourceUri"], "ui://galiart/sistema-v10"); ok("herramienta enlazada a la interfaz");
+assert.equal(tAbrir._meta, undefined); assert.equal(tAbrir.inputSchema.properties.abrir_en.default, "panel_claude"); ok("abrir_galiart se abre como web, no dentro del chat");
 for (const n of ["guardar_despacho", "registrar_evento", "listar_despachos", "buscar_despachos", "leer_despacho", "resumen_general", "resumen_hoy"]) assert.equal(j.result.tools.find((x) => x.name === n)._meta.ui.resourceUri, "ui://galiart/reporte-v10");
 ok("herramientas de texto enlazadas a la tarjeta");
 assert.ok(ini_caps.resources); ok("capacidad resources");
@@ -115,7 +115,8 @@ x = await tool("resumen_hoy", {}); assert.deepEqual(x.structuredContent.despacho
 x = await tool("registrar_evento", { despacho_id: "D-001", paso: "devolucion_vacio" }); assert.equal(x.structuredContent.despacho.estado, "cerrado"); ok("devolución cierra el despacho");
 x = await tool("listar_despachos", { estado: "cerrado" }); assert.equal(x.structuredContent.total, 1); ok("listar cerrados");
 x = await tool("abrir_galiart", { modulo: "reportes" }); assert.equal(x.structuredContent.modulo, "reportes"); assert.equal(x.structuredContent.url, O + "/#reportes"); ok("abrir_galiart");
-x = await tool("abrir_galiart", {}); assert.equal(x.structuredContent.modulo, "hoy"); assert.equal(x.structuredContent.destino, "chat"); ok("abrir_galiart por defecto");
+x = await tool("abrir_galiart", {}); assert.equal(x.structuredContent.modulo, "hoy"); assert.equal(x.structuredContent.destino, "panel_claude"); assert.match(x.content[0].text, /navegador integrado/); ok("abrir_galiart por defecto en el panel de Claude");
+x = await tool("abrir_galiart", { abrir_en: "chat" }); assert.equal(x.structuredContent.destino, "panel_claude"); ok("pedidos antiguos de chat van al panel");
 x = await tool("abrir_galiart", { abrir_en: "panel_claude", modulo: "panel" }); assert.equal(x.structuredContent.destino, "panel_claude"); assert.match(x.content[0].text, /navegador integrado/); assert.match(x.content[0].text, /#panel/); ok("abrir_galiart en el panel de Claude");
 x = await tool("abrir_galiart", { abrir_en: "navegador" }); assert.equal(x.structuredContent.destino, "navegador"); ok("abrir_galiart en el navegador");
 { const lt = (await rpc("tools/list")).result.tools; assert.equal(lt.find((t) => t.name === "ver_seguimiento_3d")._meta.ui.resourceUri, "ui://galiart/mapa3d-v10"); }

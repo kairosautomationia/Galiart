@@ -23,6 +23,7 @@ const PASOS = [
   "salida_autorizada", "turno_retiro", "retiro", "transporte", "entrega", "devolucion_vacio",
 ];
 const CANALES = ["automatico", "documental", "fisico"];
+const DESTINOS_WEB = ["panel_claude", "navegador"];
 
 // ---------- utilidades ----------
 const nowIso = () => new Date().toISOString();
@@ -188,17 +189,17 @@ const TOOLS = [
     name: "abrir_galiart",
     title: "Abrir Galiart",
     description:
-      "Abre la INTERFAZ VISUAL de Galiart. Úsala SOLO cuando el usuario pida explícitamente abrir, mostrar o ver el sistema, la pantalla, la interfaz o un módulo. El parámetro abrir_en decide dónde: chat (dentro de la conversación, por defecto), pantalla_completa (vista grande dentro de Claude), panel_claude (el navegador integrado de Claude, en el panel lateral derecho) o navegador (el navegador del equipo). Si el usuario no dice dónde, pregúntale con esas opciones antes de llamarla. NUNCA la uses para resúmenes, preguntas, cifras o estados: la interfaz muestra datos de demostración. Para resúmenes usa resumen_general; para urgencias, resumen_hoy.",
+      "Abre la INTERFAZ COMPLETA de Galiart como página web, nunca dentro del chat. Úsala SOLO cuando el usuario pida explícitamente abrir, mostrar o ver el sistema, la pantalla, la interfaz o un módulo. Por defecto (panel_claude) devuelve la dirección para que la abras con tu navegador integrado, el que se ve en el panel lateral derecho de Claude; con navegador, en el navegador del equipo. No preguntes dónde: usa panel_claude salvo que el usuario pida el navegador del equipo. NUNCA la uses para resúmenes, preguntas, cifras o estados: la interfaz muestra datos de demostración. Para resúmenes usa resumen_general; para urgencias, resumen_hoy.",
     inputSchema: {
       type: "object",
       properties: {
         modulo: { type: "string", enum: MODULOS, default: "hoy", description: "Sección que se abre primero" },
-        abrir_en: { type: "string", enum: DESTINOS, default: "chat", description: "chat: dentro de la conversación · pantalla_completa: vista grande dentro de Claude · panel_claude: navegador integrado de Claude en el panel derecho · navegador: navegador del equipo" },
+        abrir_en: { type: "string", enum: DESTINOS_WEB, default: "panel_claude", description: "panel_claude: navegador integrado de Claude en el panel derecho (por defecto) · navegador: navegador del equipo" },
       },
       additionalProperties: false,
     },
     annotations: { readOnlyHint: true },
-    _meta: { ui: { resourceUri: UI_URI }, "ui/resourceUri": UI_URI },
+    // Sin vista incrustada: la interfaz completa se abre como web (panel de Claude o navegador), no dentro del chat
   },
   {
     name: "ver_seguimiento_3d",
@@ -345,12 +346,12 @@ const HANDLERS = {
 
   async abrir_galiart(env, a, ctx) {
     const modulo = MODULOS.includes(a.modulo) ? a.modulo : "hoy";
-    const destino = DESTINOS.includes(a.abrir_en) ? a.abrir_en : "chat";
+    const destino = a.abrir_en === "navegador" ? "navegador" : "panel_claude";
     const url = `${ctx.origin}/#${modulo}`;
     const mensajes = {
       chat: `Galiart abierto dentro del chat en el módulo ${modulo}.`,
       pantalla_completa: `Galiart abierto en pantalla completa en el módulo ${modulo}.`,
-      panel_claude: `Abre ahora esta dirección en tu navegador integrado (el panel lateral derecho de Claude) con tu herramienta de navegación: ${url} . Si no tienes navegador integrado en esta sesión, dile al usuario que use la opción navegador o abra el enlace.`,
+      panel_claude: `Abre ahora esta dirección en tu navegador integrado (el panel lateral derecho de Claude) con tu herramienta de navegación: ${url} . Si el panel está oculto, dile al usuario que lo muestre en la aplicación de escritorio de Claude (Ctrl+Shift+B, o el ícono del globo). Si no tienes navegador integrado en esta sesión, dale el enlace para abrirlo en su navegador.`,
       navegador: `Se pidió abrir Galiart en el navegador del equipo: ${url} . Si Claude muestra un aviso de enlace externo, el usuario debe confirmarlo.`,
     };
     return { modulo, destino, url, titulo: "Galiart · " + modulo, mensaje: mensajes[destino] };
