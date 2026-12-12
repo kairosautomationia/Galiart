@@ -1,6 +1,7 @@
 // Galiart · Worker: aplicación, API y servidor MCP (Streamable HTTP, JSON-RPC 2.0)
 import { handleOAuth, verifyBearer, unauthorized, json, corsPreflight, ADMIN, resolverClave, usuarioPorId } from "./oauth.js";
 import { crearAgente, permiso, auditoria, tarifaDe } from "./agente.js";
+import { crearMemoria, mdAvisos } from "./memoria.js";
 import { UI_URI, MAPA_URI, UI_MIME, UI_CSP, MODULOS, DESTINOS, buildUiHtml, uiResource, mapaResource } from "./app-ui.js";
 import { presentar, VISTA, usd, PASO_NOMBRE } from "./formato.js";
 import { REPORTE_URI, REPORTE_CSP, reporteHtml } from "./reporte-ui.js";
@@ -12,6 +13,7 @@ const INSTRUCTIONS =
   "Cómo elegir: para un resumen, balance o cómo va la situación usa resumen_general; para lo urgente o qué resolver hoy, resumen_hoy; " +
   "para un despacho concreto, leer_despacho; para listas con filtros, listar_despachos; para buscar un dato suelto, buscar_despachos; " +
   "para crear un despacho o corregir sus datos, guardar_despacho; para anotar que un paso ocurrió, registrar_evento. " +
+  "Memoria operativa: para cómo estuvo el día, la semana, el mes o el año, dónde se pierde tiempo en el flujo y qué errores se repiten, memoria_operativa; para guardar qué falló (o qué funcionó) en un despacho, su causa y qué hacer la próxima vez, registrar_leccion; para qué cuidar en un despacho, importador o naviera según lo que ya pasó, consultar_antecedentes. Cuando un despacho se cierre con costo extra, tenga una observación de SENAE o el usuario cuente un problema, propón guardar la lección y pregunta la acción preventiva. Si leer_despacho trae antecedentes de la memoria, menciónalos como advertencia. " +
   "Para cargar varios despachos desde un Excel o CSV, cargar_despachos (primero con simular=true y guarda solo si el usuario confirma); para arreglar un evento mal anotado, corregir_evento o anular_evento (siempre con motivo, el N° sale en leer_despacho); para saber quién hizo qué, ver_cambios; para días libres y tarifas de navieras o depósitos, configurar_tarifa y listar_tarifas; para el equipo, crear_usuario, listar_usuarios y desactivar_usuario (solo administrador). " +
   "Las herramientas de texto ya devuelven sus resultados con títulos y tablas, y muestran una tarjeta con gráficas; presenta la respuesta de forma profesional y estructurada (título, cifras clave, tabla y una conclusión con la acción recomendada) y, si ayuda, agrega un gráfico con los datos devueltos. Usa abrir_galiart o ver_seguimiento_3d solo si el usuario pide explícitamente abrir o ver la interfaz, una pantalla o el mapa 3D; " +
   "nunca para responder preguntas, porque la interfaz muestra datos de demostración. " +
@@ -491,9 +493,25 @@ const HANDLERS = {
 };
 
 // Herramientas nuevas del agente (módulo aparte)
-const AGENTE = crearAgente({ PASOS, ToolError, str, isDate, nowIso, leer, REPORTE_URI });
+const AGENTE = crearAgente({ PASOS, ToolError, str, isDate, nowIso, hoy, leer, REPORTE_URI });
 TOOLS.push(...AGENTE.TOOLS);
 Object.assign(HANDLERS, AGENTE.HANDLERS);
+
+// Memoria operativa (módulo aparte). Si la memoria falla, leer y crear despachos siguen funcionando igual.
+const MEMORIA = crearMemoria({ PASOS, ToolError, str, isDate, nowIso, hoy, conCosto, SEL, REPORTE_URI });
+TOOLS.push(...MEMORIA.TOOLS);
+Object.assign(HANDLERS, MEMORIA.HANDLERS);
+const conAvisos = async (env, d) => {
+  try { d.memoria = await MEMORIA.avisos(env, d); } catch (e) { console.error(e); }
+  return d;
+};
+const _leerDespacho = HANDLERS.leer_despacho, _guardarDespacho = HANDLERS.guardar_despacho;
+HANDLERS.leer_despacho = async (env, a, ctx) => conAvisos(env, await _leerDespacho(env, a, ctx));
+HANDLERS.guardar_despacho = async (env, a, ctx) => {
+  const r = await _guardarDespacho(env, a, ctx);
+  if (r.accion === "creado") await conAvisos(env, r.despacho);
+  return r;
+};
 
 // Ejecuta una herramienta con permisos según el rol del usuario
 async function ejecutar(env, nombre, args, ctx) {
@@ -545,7 +563,8 @@ async function handleRpc(env, msg, origin, usuario = ADMIN) {
       try {
         const data = await ejecutar(env, params.name, params.arguments, ctx);
         const { texto, datos } = presentar(params.name, data);
-        return rpcResult(msg.id, { content: [{ type: "text", text: texto }], structuredContent: datos, isError: false });
+        const av = mdAvisos(data && (data.memoria || (data.despacho && data.despacho.memoria)));
+        return rpcResult(msg.id, { content: [{ type: "text", text: av ? texto + "\n\n" + av : texto }], structuredContent: datos, isError: false });
       } catch (e) {
         const text = e instanceof ToolError ? e.message : "Error interno de Galiart";
         if (!(e instanceof ToolError)) console.error(e);
@@ -639,6 +658,9 @@ async function handleApi(req, env, url) {
     if (path === "/api/cambios" && req.method === "GET")
       return json(await run("ver_cambios", { despacho_id: url.searchParams.get("despacho") || undefined, limite: Number(url.searchParams.get("limite")) || 50 }));
     if (path === "/api/tarifas" && req.method === "GET") return json(await run("listar_tarifas", {}));
+    if (path === "/api/memoria" && req.method === "GET") return json(await run("memoria_operativa", Object.fromEntries(url.searchParams)));
+    if (path === "/api/antecedentes" && req.method === "GET") return json(await run("consultar_antecedentes", Object.fromEntries(url.searchParams)));
+    if (path === "/api/lecciones" && req.method === "POST") return json(await run("registrar_leccion", await req.json()));
     if (path === "/api/tarifas" && req.method === "POST") return json(await run("configurar_tarifa", await req.json()));
     const m = path.match(/^\/api\/despachos\/([^/]+)(\/eventos)?$/);
     if (m) {

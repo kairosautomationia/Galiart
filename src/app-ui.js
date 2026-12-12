@@ -2,7 +2,7 @@
 // Dos vistas: "sistema" (la app completa) y "mapa" (solo el mapa 3D de seguimiento).
 
 // La versión va en la dirección: al cambiarla, Claude carga la vista nueva en vez de una copia guardada.
-export const UI_VERSION = "v10";
+export const UI_VERSION = "v11";
 export const UI_URI = `ui://galiart/sistema-${UI_VERSION}`;
 export const MAPA_URI = `ui://galiart/mapa3d-${UI_VERSION}`;
 export const UI_MIME = "text/html;profile=mcp-app";

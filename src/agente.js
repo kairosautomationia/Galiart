@@ -2,6 +2,7 @@
 // 1) carga desde Excel/CSV, 2) corregir y anular eventos con historial, 3) tarifas por naviera y depósito,
 // 4) usuarios con rol y registro de quién hizo qué.
 import { sha256hex } from "./oauth.js";
+import { categoriaDe } from "./memoria.js";
 
 const r2 = (n) => Math.round(n * 100) / 100;
 const cel = (v) => String(v ?? "—").replace(/\|/g, "/").replace(/\n/g, " ");
@@ -13,7 +14,7 @@ const rand = (n) => {
 };
 
 // ---------- permisos ----------
-export const ESCRITURA = new Set(["guardar_despacho", "registrar_evento", "cargar_despachos", "corregir_evento", "anular_evento", "configurar_tarifa"]);
+export const ESCRITURA = new Set(["guardar_despacho", "registrar_evento", "cargar_despachos", "corregir_evento", "anular_evento", "configurar_tarifa", "registrar_leccion", "archivar_leccion"]);
 export const SOLO_ADMIN = new Set(["crear_usuario", "listar_usuarios", "desactivar_usuario"]);
 export const ROL_NOMBRE = { admin: "Administrador", operador: "Operador", lector: "Solo lectura" };
 
@@ -123,7 +124,7 @@ const COLUMNAS_USADAS = new Set([
 ]);
 
 // ---------- herramientas nuevas ----------
-export function crearAgente({ PASOS, ToolError, str, isDate, nowIso, leer, REPORTE_URI }) {
+export function crearAgente({ PASOS, ToolError, str, isDate, nowIso, hoy, leer, REPORTE_URI }) {
   const ui = { ui: { resourceUri: REPORTE_URI }, "ui/resourceUri": REPORTE_URI };
 
   const TOOLS = [
@@ -513,6 +514,16 @@ export function crearAgente({ PASOS, ToolError, str, isDate, nowIso, leer, REPOR
             if (evs.some((e) => e.paso === "devolucion_vacio")) st.push(env.DB.prepare("UPDATE despachos SET estado = 'cerrado' WHERE id = ?").bind(id));
             if (!campos.fecha_arribo && evs.some((e) => e.paso === "arribo"))
               st.push(env.DB.prepare("UPDATE despachos SET fecha_arribo = ? WHERE id = ? AND fecha_arribo IS NULL").bind(evs.find((e) => e.paso === "arribo").fecha, id));
+          }
+          // La causa principal de retraso de la plantilla se guarda también en la memoria operativa (sin duplicar)
+          const causa = txt("causa_principal_retraso", 2000);
+          if (causa) {
+            const base = { ...(existentes.get(id) || {}), ...campos };
+            const fl = evs.length ? evs.map((e) => e.fecha).sort().pop() : hoy();
+            st.push(env.DB.prepare(
+              `INSERT INTO lecciones (despacho_id, paso, tipo, categoria, descripcion, importador, naviera, mercancia, canal, fecha, usuario, creado)
+               SELECT ?1, NULL, 'demora', ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10 WHERE NOT EXISTS (SELECT 1 FROM lecciones WHERE despacho_id = ?1 AND descripcion = ?3)`
+            ).bind(id, categoriaDe(causa), causa, base.importador ?? null, base.naviera ?? null, base.mercancia ?? null, base.canal ?? null, fl, (ctx.usuario && ctx.usuario.id) || "admin", t));
           }
           nuevos += evs.length;
           if (st.length) st.push(auditoria(env, ctx.usuario, "cargar_excel", id, null, null, { accion, campos, eventos: evs.map((e) => `${e.paso} ${e.fecha}`) }, `Carga desde Excel, fila ${n}`));

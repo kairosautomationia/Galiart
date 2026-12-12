@@ -120,7 +120,23 @@ function lista(l){
   '<table><thead><tr><th>Despacho</th><th>Paso</th><th>Plazo</th><th class="n">Costo extra</th></tr></thead><tbody>'+
   l.despachos.map(d=>'<tr><td><span class="id">'+e(d.id)+'</span><div class="sub">'+e([d.importador,d.naviera].filter(Boolean).join(" · "))+'</div></td><td>'+e(paso(d.paso_actual))+'</td><td>'+chip(d)+'</td><td class="n">'+usd(d.costo_extra)+'</td></tr>').join("")+'</tbody></table>';
 }
-function render(sc){if(!sc||!sc.vista)return;const f={general,hoy,despacho,lista}[sc.vista];if(f)R.innerHTML=f(sc)}
+function memoria(m){
+ const sub=m.desde+" al "+m.hasta;
+ if(!m.despachos_con_movimiento&&!(m.lecciones||[]).length)return head("Memoria operativa · "+m.nombre,sub)+'<div class="empty">No hubo movimiento en este periodo.</div>';
+ const vs=(a,b,menos=true)=>{if(!m.anterior||b==null||!b)return"";const v=Math.round((a-b)/b*100);if(!v)return"";const ok=menos?v<0:v>0;return' <span class="chip '+(ok?"ok":"da")+'">'+(v>0?"+":"")+v+'%</span>'};
+ const k='<div class="kpis">'+kpi(m.despachos_con_movimiento,"Despachos con movimiento","ac")+kpi(m.cerrados,"Cerrados")+kpi(m.ciclo_promedio==null?"—":m.ciclo_promedio+" d","Ciclo promedio")+kpi(usd(m.costo_extra_cerrados),"Costo extra de cerrados",m.costo_extra_cerrados?"da":"")+kpi(m.observaciones,"Observaciones SENAE",m.observaciones?"wa":"")+kpi((m.lecciones||[]).length,"Lecciones guardadas")+'</div>';
+ const cmp=m.anterior?'<div class="note">Frente al periodo anterior ('+e(m.anterior.desde)+' al '+e(m.anterior.hasta)+'): costo extra '+usd(m.anterior.costo_extra_cerrados)+vs(m.costo_extra_cerrados,m.anterior.costo_extra_cerrados)+' · ciclo '+(m.anterior.ciclo_promedio==null?"—":m.anterior.ciclo_promedio+" d")+(m.ciclo_promedio!=null?vs(m.ciclo_promedio,m.anterior.ciclo_promedio):"")+' · observaciones '+m.anterior.observaciones+vs(m.observaciones,m.anterior.observaciones)+'</div>':'';
+ const ps=(m.pasos||[]).slice(0,8),mx=Math.max(...ps.map(p=>p.dias_promedio),1);
+ const tiempo=ps.length?'<div class="bars">'+ps.map((p,i)=>'<div class="bar"><span class="l" title="'+e(p.nombre)+'">'+(p.mas_lento?"🔴 ":"")+e(p.nombre)+'</span><span class="t"><i style="width:'+(p.dias_promedio/mx*100).toFixed(1)+'%;animation-delay:'+(i*40)+'ms;'+(p.mas_lento?"background:var(--da)":"")+'"></i></span><span class="v">'+p.dias_promedio+' d</span></div>').join("")+'</div><div class="sub" style="margin-top:6px">Días promedio desde cada paso hasta el siguiente'+(ps.some(p=>p.mas_lento)?' · 🔴 más lento que lo habitual':'')+'</div>':'';
+ const ca={};for(const c of m.causas||[])ca[c.nombre]={n:c.n};
+ const nv=(m.navieras||[]).filter(n=>n.con_exceso||n.observaciones);
+ const tnv=nv.length?'<table><thead><tr><th>Naviera</th><th class="n">Con exceso</th><th class="n">Costo extra</th><th class="n hide-s">Observaciones</th></tr></thead><tbody>'+nv.map(n=>'<tr><td class="id">'+e(n.nombre)+'</td><td class="n">'+n.con_exceso+'</td><td class="n">'+usd(n.costo_extra)+'</td><td class="n hide-s">'+n.observaciones+'</td></tr>').join("")+'</tbody></table>':'';
+ const lec=(m.lecciones||[]).slice(0,6);
+ const tl=lec.length?'<ol class="tl">'+lec.map(l=>'<li><span class="d">'+e(l.fecha)+'</span><span class="p" style="'+(l.tipo==="buena_practica"?"background:var(--ok)":"background:var(--wa)")+'"></span><span class="c"><b>'+e(l.tipo_nombre)+(l.paso_nombre?' · '+e(l.paso_nombre):'')+(l.despacho_id?' · '+e(l.despacho_id):'')+'</b><div class="sub">'+e(l.descripcion)+'</div>'+(l.accion_preventiva?'<div class="sub">→ '+e(l.accion_preventiva)+'</div>':'')+'</span></li>').join("")+'</ol>':'';
+ const rec=(m.recomendaciones||[]).length?'<ol class="tl">'+m.recomendaciones.map(r=>'<li><span class="d"></span><span class="p"></span><span class="c">'+e(r).split("**").map((t,i)=>i%2?"<b>"+t+"</b>":t).join("")+'</span></li>').join("")+'</ol>':'';
+ return head("Memoria operativa · "+m.nombre,sub)+k+cmp+sec("Dónde se va el tiempo en el flujo",tiempo)+sec("Causas que más se repiten",bars(ca,"n"))+sec("Navieras con problemas",tnv)+sec("Lecciones del periodo",tl)+sec("Recomendaciones",rec);
+}
+function render(sc){if(!sc||!sc.vista)return;const f={general,hoy,despacho,lista,memoria}[sc.vista];if(f)R.innerHTML=f(sc)}
 function theme(c){if(!c)return;const v=c.styles&&c.styles.variables;if(v)for(const[k,val]of Object.entries(v))if(val)document.documentElement.style.setProperty(k.startsWith("--")?k:"--"+k,val);if(c.theme)document.documentElement.style.colorScheme=c.theme}
 try{
  const{App}=await import(${JSON.stringify(SDK_URL)});

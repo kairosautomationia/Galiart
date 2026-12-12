@@ -81,18 +81,18 @@ assert.equal(j.result.serverInfo.name, "galiart"); assert.equal(j.result.serverI
 assert.doesNotMatch(j.result.instructions, /Galiard/); const ini_caps = j.result.capabilities; ok("initialize");
 r = await call("/mcp", { method: "POST", headers: { Authorization: "Bearer " + AT }, body: '{"jsonrpc":"2.0","method":"notifications/initialized"}' }); assert.equal(r.status, 202); ok("notificación 202");
 j = await rpc("tools/list"); const names = j.result.tools.map((x) => x.name);
-assert.deepEqual(names, ["guardar_despacho", "registrar_evento", "listar_despachos", "buscar_despachos", "leer_despacho", "resumen_general", "resumen_hoy", "abrir_galiart", "ver_seguimiento_3d", "cargar_despachos", "corregir_evento", "anular_evento", "ver_cambios", "configurar_tarifa", "listar_tarifas", "crear_usuario", "listar_usuarios", "desactivar_usuario"]); ok("tools/list");
+assert.deepEqual(names, ["guardar_despacho", "registrar_evento", "listar_despachos", "buscar_despachos", "leer_despacho", "resumen_general", "resumen_hoy", "abrir_galiart", "ver_seguimiento_3d", "cargar_despachos", "corregir_evento", "anular_evento", "ver_cambios", "configurar_tarifa", "listar_tarifas", "crear_usuario", "listar_usuarios", "desactivar_usuario", "registrar_leccion", "memoria_operativa", "consultar_antecedentes", "archivar_leccion"]); ok("tools/list");
 const tAbrir = j.result.tools.find((x) => x.name === "abrir_galiart");
 assert.equal(tAbrir._meta, undefined); assert.equal(tAbrir.inputSchema.properties.abrir_en.default, "panel_claude"); ok("abrir_galiart se abre como web, no dentro del chat");
-for (const n of ["guardar_despacho", "registrar_evento", "listar_despachos", "buscar_despachos", "leer_despacho", "resumen_general", "resumen_hoy"]) assert.equal(j.result.tools.find((x) => x.name === n)._meta.ui.resourceUri, "ui://galiart/reporte-v10");
+for (const n of ["guardar_despacho", "registrar_evento", "listar_despachos", "buscar_despachos", "leer_despacho", "resumen_general", "resumen_hoy"]) assert.equal(j.result.tools.find((x) => x.name === n)._meta.ui.resourceUri, "ui://galiart/reporte-v11");
 ok("herramientas de texto enlazadas a la tarjeta");
 assert.ok(ini_caps.resources); ok("capacidad resources");
-j = await rpc("resources/list"); assert.equal(j.result.resources[0].uri, "ui://galiart/sistema-v10"); assert.equal(j.result.resources[0].mimeType, "text/html;profile=mcp-app"); ok("resources/list");
-j = await rpc("resources/read", { uri: "ui://galiart/sistema-v10" }); const rc = j.result.contents[0];
+j = await rpc("resources/list"); assert.equal(j.result.resources[0].uri, "ui://galiart/sistema-v11"); assert.equal(j.result.resources[0].mimeType, "text/html;profile=mcp-app"); ok("resources/list");
+j = await rpc("resources/read", { uri: "ui://galiart/sistema-v11" }); const rc = j.result.contents[0];
 assert.equal(rc.mimeType, "text/html;profile=mcp-app"); assert.match(rc.text, /window\.__galiart=/); assert.match(rc.text, /id="mcp-ui"/); assert.match(rc.text, /app\.connect\(\)/);
 assert.ok(rc._meta.ui.csp.resourceDomains.includes("https://unpkg.com")); assert.ok(rc.text.length < 150000); ok("resources/read devuelve la app con el puente");
 require_html = rc.text;
-j = await rpc("resources/read", { uri: "ui://galiart/reporte-v10" }); assert.equal(j.result.contents[0].mimeType, "text/html;profile=mcp-app"); assert.match(j.result.contents[0].text, /app\.connect\(\)/); writeFileSync(new URL("./reporte.html", import.meta.url), j.result.contents[0].text); ok("recurso de la tarjeta");
+j = await rpc("resources/read", { uri: "ui://galiart/reporte-v11" }); assert.equal(j.result.contents[0].mimeType, "text/html;profile=mcp-app"); assert.match(j.result.contents[0].text, /app\.connect\(\)/); writeFileSync(new URL("./reporte.html", import.meta.url), j.result.contents[0].text); ok("recurso de la tarjeta");
 j = await rpc("resources/read", { uri: "ui://otro" }); assert.ok(j.error); ok("recurso inexistente");
 
 const d = (n) => new Date(realNow() - 5 * 3600e3 - n * 86400e3).toISOString().slice(0, 10);
@@ -119,8 +119,8 @@ x = await tool("abrir_galiart", {}); assert.equal(x.structuredContent.modulo, "h
 x = await tool("abrir_galiart", { abrir_en: "chat" }); assert.equal(x.structuredContent.destino, "panel_claude"); ok("pedidos antiguos de chat van al panel");
 x = await tool("abrir_galiart", { abrir_en: "panel_claude", modulo: "panel" }); assert.equal(x.structuredContent.destino, "panel_claude"); assert.match(x.content[0].text, /navegador integrado/); assert.match(x.content[0].text, /#panel/); ok("abrir_galiart en el panel de Claude");
 x = await tool("abrir_galiart", { abrir_en: "navegador" }); assert.equal(x.structuredContent.destino, "navegador"); ok("abrir_galiart en el navegador");
-{ const lt = (await rpc("tools/list")).result.tools; assert.equal(lt.find((t) => t.name === "ver_seguimiento_3d")._meta.ui.resourceUri, "ui://galiart/mapa3d-v10"); }
-{ const mr = (await rpc("resources/read", { uri: "ui://galiart/mapa3d-v10" })).result.contents[0]; assert.match(mr.text, /const VISTA="mapa"/); writeFileSync(new URL("./mapa.html", import.meta.url), mr.text); }
+{ const lt = (await rpc("tools/list")).result.tools; assert.equal(lt.find((t) => t.name === "ver_seguimiento_3d")._meta.ui.resourceUri, "ui://galiart/mapa3d-v11"); }
+{ const mr = (await rpc("resources/read", { uri: "ui://galiart/mapa3d-v11" })).result.contents[0]; assert.match(mr.text, /const VISTA="mapa"/); writeFileSync(new URL("./mapa.html", import.meta.url), mr.text); }
 ok("ver_seguimiento_3d usa el recurso de solo mapa");
 x = await tool("ver_seguimiento_3d", {}); assert.equal(x.structuredContent.modo, "real"); assert.deepEqual(x.structuredContent.despachos.map((d) => d.id).sort(), ["D-002", "D-003"]); assert.match(x.content[0].text, /operación real/); ok("seguimiento 3D con todos los despachos reales");
 x = await tool("ver_seguimiento_3d", { vista: "demo" }); assert.equal(x.structuredContent.modo, "demo"); assert.equal(x.structuredContent.demo, "D-01"); ok("seguimiento 3D demo explícito");
@@ -236,5 +236,40 @@ r = await tok({ grant_type: "refresh_token", refresh_token: tAna.refresh_token, 
 assert.equal(await conectar(ANA), null); ok("clave de usuario desactivado rechazada");
 x = await tool("desactivar_usuario", { id: "admin" }); assert.equal(x.isError, true); ok("el administrador no se desactiva");
 r = await call("/api/cambios?despacho=T-100", { headers: { Authorization: "Bearer " + KEY } }); assert.ok((await r.json()).total >= 4); ok("api de historial de cambios");
+
+// 9. Memoria operativa
+// La carga de Excel ya guardó la causa de X-001 como lección
+{ const l = await DB.prepare("SELECT * FROM lecciones WHERE despacho_id = 'X-001'").all(); assert.equal(l.results.length, 1); assert.equal(l.results[0].categoria, "senae"); assert.equal(l.results[0].naviera, "MSC"); } ok("causa de retraso del Excel pasa a la memoria");
+x = await tool("cargar_despachos", { csv: CSV }); assert.equal((await DB.prepare("SELECT COUNT(*) n FROM lecciones WHERE despacho_id = 'X-001'").first()).n, 1); ok("recargar el Excel no duplica la lección");
+x = await tool("registrar_leccion", { despacho_id: "D-002", tipo: "observacion_senae", paso: "aforo", descripcion: "Factura comercial sin el detalle de modelos, SENAE observó en el aforo físico", accion_preventiva: "Pedir al importador la factura con modelos y cantidades antes de transmitir la DAI", impacto_usd: 240, dias_perdidos: 2 });
+assert.equal(x.isError, false); assert.match(x.content[0].text, /Lección guardada/); assert.equal(x.structuredContent.leccion.categoria, "documentos"); assert.equal(x.structuredContent.leccion.naviera, (await DB.prepare("SELECT naviera FROM despachos WHERE id='D-002'").first()).naviera); ok("registrar lección toma los datos del despacho y deduce el área");
+const lec1 = x.structuredContent.leccion.id;
+x = await tool("registrar_leccion", { tipo: "falla", descripcion: "x" }); assert.equal(x.isError, true); ok("lección exige descripción");
+x = await tool("registrar_leccion", { despacho_id: "NO-EXISTE", tipo: "falla", descripcion: "algo que falló" }); assert.equal(x.isError, true); ok("lección de despacho inexistente");
+x = await tool("registrar_leccion", { tipo: "falla", paso: "aforo", descripcion: "Otra observación por factura incompleta en aforo" }); assert.match(x.content[0].text, /Falta la acción preventiva/); ok("pide la acción preventiva si falta");
+// Un despacho nuevo del mismo importador recibe el aviso al crearse y al leerlo
+const impD2 = (await DB.prepare("SELECT importador FROM despachos WHERE id='D-002'").first()).importador;
+x = await tool("guardar_despacho", { id: "M-001", importador: impD2, naviera: "Naviera Q" }); assert.match(x.content[0].text, /Antecedentes de la memoria operativa/); assert.match(x.content[0].text, /factura con modelos/); ok("despacho nuevo avisa con los antecedentes");
+x = await tool("leer_despacho", { id: "M-001" }); assert.ok(x.structuredContent.despacho.memoria.length >= 1); ok("leer_despacho trae los antecedentes");
+x = await tool("leer_despacho", { id: "D-002" }); assert.match(x.content[0].text, /Lecciones de este despacho/); ok("leer_despacho muestra sus propias lecciones");
+x = await tool("consultar_antecedentes", { importador: impD2 }); assert.ok(x.structuredContent.lecciones.length >= 1); assert.match(x.content[0].text, /Para no repetirlo/); assert.ok(x.structuredContent.historial.importador.despachos >= 2); ok("consultar antecedentes por importador");
+x = await tool("consultar_antecedentes", { naviera: "MSC" }); assert.ok(x.structuredContent.historial.naviera.despachos >= 3); ok("historial medido de la naviera");
+x = await tool("consultar_antecedentes", {}); assert.equal(x.isError, true); ok("antecedentes sin criterios avisa");
+// Resumen por periodo
+x = await tool("memoria_operativa", { periodo: "anio" }); { const m = x.structuredContent; assert.equal(m.vista, "memoria"); assert.ok(m.despachos_con_movimiento >= 5); assert.ok(m.pasos.length > 0); assert.ok(m.recomendaciones.length > 0); assert.ok(m.lecciones.some((l) => l.id === lec1)); assert.ok(m.causas.length > 0); }
+assert.match(x.content[0].text, /## Memoria operativa · Año/); assert.match(x.content[0].text, /Dónde se va el tiempo/); assert.match(x.content[0].text, /Recomendaciones/); ok("memoria del año");
+x = await tool("memoria_operativa", {}); assert.equal(x.structuredContent.periodo, "mes"); assert.ok(x.structuredContent.anterior); ok("memoria del mes con comparación");
+x = await tool("memoria_operativa", { periodo: "semana", fecha: "2026-12-09" }); assert.equal(x.structuredContent.desde, "2026-12-07"); assert.equal(x.structuredContent.nombre, "Semana del 2026-12-07 al 2026-12-13"); ok("semana de lunes a domingo");
+x = await tool("memoria_operativa", { periodo: "mes", fecha: "2026-02" }); assert.equal(x.structuredContent.hasta, "2026-02-28"); ok("mes indicado AAAA-MM");
+x = await tool("memoria_operativa", { periodo: "dia", fecha: "2001-01-01" }); assert.equal(x.structuredContent.despachos_con_movimiento, 0); assert.match(x.content[0].text, /No hubo movimiento/); ok("periodo sin movimiento");
+x = await tool("memoria_operativa", { periodo: "todo" }); assert.equal(x.structuredContent.anterior, null); ok("todo el historial");
+// Permisos y archivo
+x = await toolCon(tLuis.access_token, "registrar_leccion", { tipo: "falla", descripcion: "intento del lector" }); assert.equal(x.isError, true); ok("lector no guarda lecciones");
+x = await toolCon(tLuis.access_token, "memoria_operativa", { periodo: "anio" }); assert.equal(x.isError, false); ok("lector consulta la memoria");
+x = await tool("archivar_leccion", { id: lec1, motivo: "El importador ya envía la factura completa" }); assert.equal(x.isError, false);
+x = await tool("consultar_antecedentes", { importador: impD2 }); assert.ok(!x.structuredContent.lecciones.some((l) => l.id === lec1)); ok("lección archivada deja de recomendarse");
+x = await tool("ver_cambios", { despacho_id: "D-002" }); assert.ok(x.structuredContent.cambios.some((c) => c.accion === "archivar_leccion")); ok("archivar queda en el historial");
+{ const lt = (await rpc("tools/list")).result.tools; assert.equal(lt.find((t) => t.name === "memoria_operativa")._meta.ui.resourceUri, "ui://galiart/reporte-v11"); } ok("memoria operativa con tarjeta");
+r = await call("/api/memoria?periodo=anio", { headers: { Authorization: "Bearer " + KEY } }); assert.equal(r.status, 200); assert.equal((await r.json()).vista, "memoria"); ok("api de memoria operativa");
 
 console.log(`\n${pass} pruebas superadas`);
